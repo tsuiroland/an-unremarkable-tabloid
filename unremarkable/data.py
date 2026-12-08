@@ -11,7 +11,7 @@ import datetime as dt
 import random
 import urllib.request
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
 from unremarkable.http import TIMEOUT, USER_AGENT, get_json
@@ -52,6 +52,38 @@ US_AQI = [(50, "Good"), (100, "Moderate"), (150, "Unhealthy for sensitive groups
           (200, "Unhealthy"), (300, "Very unhealthy"), (10_000, "Hazardous")]
 EU_AQI = [(20, "Good"), (40, "Fair"), (60, "Moderate"), (80, "Poor"),
           (100, "Very poor"), (10_000, "Extremely poor")]
+
+
+def grid_range(year: int, month: int, week_start: int = 6) -> tuple[dt.date, dt.date]:
+    """The month view's grid span: the `week_start` weekday on/before the 1st
+    (Python weekday: Mon=0 … Sun=6) through the day before the next `week_start`
+    after the month ends — whole weeks covering every day of the month."""
+    first = dt.date(year, month, 1)
+    first -= dt.timedelta(days=(first.weekday() - week_start) % 7)
+    nxt = dt.date(year + (month == 12), month % 12 + 1, 1)
+    while nxt.weekday() != week_start:
+        nxt += dt.timedelta(days=1)
+    return first, nxt - dt.timedelta(days=1)
+
+
+def month_grid(by_day: dict[dt.date, list], year: int, month: int, today: dt.date,
+               week_start: int = 6, holidays: Iterable[dt.date] = ()) -> dict[str, Any]:
+    """The month view: rows of 7 cells over grid_range. Each cell carries everything
+    the template needs — day number, in-month flag, today, holiday, event count
+    (uncapped; the template shows at most four dots)."""
+    first, last = grid_range(year, month, week_start)
+    hol = {h if isinstance(h, dt.date) else dt.date.fromisoformat(str(h)) for h in holidays}
+    weeks, day = [], first
+    while day <= last:
+        row = []
+        for _ in range(7):
+            row.append({"day": day.day, "date": day, "in_month": day.month == month,
+                        "today": day == today, "holiday": day in hol,
+                        "events": len(by_day.get(day, []))})
+            day += dt.timedelta(days=1)
+        weeks.append(row)
+    return {"name": dt.date(year, month, 1).strftime("%B"), "year": year,
+            "week": today.isocalendar().week, "weeks": weeks}
 
 
 def geocode(name: str) -> dict[str, Any]:
@@ -164,7 +196,8 @@ def air_quality(cfg: dict[str, Any], env: dict[str, str] | None = None) -> dict[
             "scale": "US AQI" if scale == "us" else "EU AQI", "source": "model estimate"}
 
 
-def calendar(cfg: dict[str, Any], tz: ZoneInfo, today: dt.date) -> dict[str, Any] | None:
+def calendar(cfg: dict[str, Any], tz: ZoneInfo, today: dt.date,
+             span: tuple[dt.date, dt.date] | None = None) -> dict[str, Any] | None:
     cal_cfg = cfg.get("calendar", {})
     urls = [u for u in cal_cfg.get("ics_urls", []) if u]
     if not urls:
@@ -173,9 +206,19 @@ def calendar(cfg: dict[str, Any], tz: ZoneInfo, today: dt.date) -> dict[str, Any
     import recurring_ical_events
 
     days_ahead = int(cal_cfg.get("days_ahead", 3))
-    start = dt.datetime.combine(today, dt.time.min, tz)
-    end = start + dt.timedelta(days=days_ahead + 1)
-    events, errors = [], []
+    if span is None:  # the month grid, widened to cover today + days_ahead
+        first, last = grid_range(today.year, today.month, int(cal_cfg.get("week_start", 6)))
+        span = (first, max(last, today + dt.timedelta(days=days_ahead)))
+    # Span dates are inclusive on both ends (ruling 2026-12-08): fetch from
+    # span[0] 00:00 to (span[1] + 1 day) 00:00 in tz so the last day is covered.
+    start = dt.datetime.combine(span[0], dt.time.min, tz)
+    end = dt.datetime.combine(span[1] + dt.timedelta(days=1), dt.time.min, tz)
+    # events: every event in the span — feeds by_day, so the month dots never lose
+    # a day's events as the wall clock advances. listed: the same minus what is
+    # already over — feeds today/upcoming exactly as before.
+    events: list[dict] = []
+    listed: list[dict] = []
+    errors = []
     for url in urls:
         try:
             req = urllib.request.Request(url.replace("webcal://", "https://", 1),
@@ -191,25 +234,34 @@ def calendar(cfg: dict[str, Any], tz: ZoneInfo, today: dt.date) -> dict[str, Any
                     s = s.astimezone(tz) if s.tzinfo else s.replace(tzinfo=tz)
                     sday, when = s.date(), s
                 e_end = ev.get("DTEND").dt if ev.get("DTEND") else None
+                over = False
                 if isinstance(e_end, dt.datetime):
                     e_end = e_end.astimezone(tz) if e_end.tzinfo else e_end.replace(tzinfo=tz)
-                    if e_end < dt.datetime.now(tz):
-                        continue  # already over
-                events.append({"day": sday, "start": when, "all_day": all_day,
-                               "title": str(ev.get("SUMMARY", "(no title)")).strip(),
-                               "time": "All day" if all_day else fmt_time(when)})
+                    over = e_end < dt.datetime.now(tz)  # already over
+                entry = {"day": sday, "start": when, "all_day": all_day,
+                         "title": str(ev.get("SUMMARY", "(no title)")).strip(),
+                         "time": "All day" if all_day else fmt_time(when)}
+                events.append(entry)
+                if not over:
+                    listed.append(entry)
         except Exception as e:  # noqa: BLE001 - one bad feed must not kill the render
             errors.append(f"{type(e).__name__}: {e}"[:120])
 
     events.sort(key=lambda e: (e["day"], not e["all_day"], e["start"] or start))
+    listed.sort(key=lambda e: (e["day"], not e["all_day"], e["start"] or start))
     by_day: dict[dt.date, list] = {}
     for e in events:
         by_day.setdefault(e["day"], []).append(e)
+    listed_by_day: dict[dt.date, list] = {}
+    for e in listed:
+        listed_by_day.setdefault(e["day"], []).append(e)
     upcoming = []
     for i in range(1, days_ahead + 1):
         day = today + dt.timedelta(days=i)
-        upcoming.append({"date": day, "label": day_label(day, today), "events": by_day.get(day, [])})
-    return {"today": by_day.get(today, []), "upcoming": upcoming, "errors": errors}
+        upcoming.append({"date": day, "label": day_label(day, today),
+                         "events": listed_by_day.get(day, [])})
+    return {"today": listed_by_day.get(today, []), "upcoming": upcoming, "errors": errors,
+            "by_day": by_day}
 
 
 def notes(path: Path) -> list[str]:
