@@ -28,6 +28,13 @@ two worktrees — fast-forward into rm1-dashboard at finish — cost if wrong: o
 
 ## Progress
 
+RESUMED 2026-12-08 21:17 HKT: Qwen endpoint up (HTTP 401); fresh reviewer for Task 1 and fresh
+implementer for Task 2 dispatched.
+
+Task 1: complete (commits c873fa8..24b7a90, tests: `cd device && go vet ./... && go test ./...` -> ok on go1.27.4; `uv run pytest --version` -> 9.2.0; review: approve). Deferred minor: uv.lock `revision = 3 -> 5` — uv's own side effect of `uv sync`, cosmetic. Reviewer declined to judge: the Playwright download's cleanliness (caches present in ~/.cache/ms-playwright) and on-device behaviour of the binary (covered by Tasks 11–12).
+
+Task 2: implemented in 2dcf836 (RED observed with the implementation stashed: KeyError 'max_age_hours'; GREEN: 2 passed); orchestrator-verified: `uv run pytest -q` -> 2 passed, docs/config.example.toml parses and merges over DEFAULTS to the three feeds / host 192.168.50.177 / screens 08:30-12:00, 22:30-08:30. Review pending.
+
 PAUSED 2026-12-08 ~19:40 HKT at the user's request: the Qwen endpoint (tf-8080, delegation
 model) goes offline for maintenance for a few hours. Both running children were stopped
 (delegate list = 0 live). Resume on the user's word after
