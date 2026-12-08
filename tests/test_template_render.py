@@ -2,32 +2,51 @@
 
 Integration tests: run the real CLI (`uv run tabloid --dir TMP preview --demo
 --no-open --at HH:MM`) in a subprocess, then check the written HTML and PNGs.
-Demo mode fetches live weather/comic/headlines; soft() guarantees the page
-still renders when a live fetch fails, so these tests never depend on the
-network being up.
+In demo mode only weather and air quality are fetched live; the comic, the
+headlines and the calendar are sample data (the calendar through the real
+collect() path). soft() guarantees the page still renders when a live fetch
+fails, so these tests never depend on the network being up. Template-level
+tests below render unremarkable.render.html() with a crafted ctx (no browser).
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import re
 import subprocess
-import sys
 from pathlib import Path
 
 from PIL import Image
 
-from unremarkable import render
+from unremarkable import config, render
 
 REPO = Path(__file__).resolve().parents[1]
 LEVELS = {min(255, round(v / 17) * 17) for v in range(256)}  # 0, 17, ... 255
 
 
-def run_preview(tmp_path: Path, at: str) -> Path:
-    """`tabloid --dir TMP preview --demo --no-open --at HH:MM`; returns TMP/out/demo."""
-    r = subprocess.run(
-        ["uv", "run", "tabloid", "--dir", str(tmp_path),
-         "preview", "--demo", "--no-open", "--at", at],
-        cwd=REPO, capture_output=True, text=True, timeout=600)
+def make_ctx(**over) -> dict:
+    """A minimal render context for template-level tests (no browser, no network).
+    Only the keys the template reads; everything else defaults to empty/None."""
+    ctx = {
+        "cfg": config.merge(config.DEFAULTS, {}),
+        "screen": "day", "masthead": "The Tsui Times", "sad": False,
+        "now": dt.datetime(2026, 12, 8, 17, 30), "updated": "5:30 PM", "problems": [],
+        "weather": None, "aqi": None, "comic": None, "calendar": None,
+        "month": {"name": "December", "year": 2026, "week": 50, "weeks": []},
+        "list_day": "today", "list_events": [], "other_line": [],
+        "headlines": None, "battery": None,
+    }
+    ctx.update(over)
+    return ctx
+
+
+def run_preview(tmp_path: Path, at: str, extra: list[str] | None = None) -> Path:
+    """`tabloid --dir TMP preview --demo --no-open [--extra] --at HH:MM`; returns TMP/out/demo."""
+    cmd = ["uv", "run", "tabloid", "--dir", str(tmp_path), "preview", "--demo", "--no-open"]
+    if extra:
+        cmd += extra
+    cmd += ["--at", at]
+    r = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, timeout=600)
     assert r.returncode == 0, r.stderr[-2000:]
     out = tmp_path / "out" / "demo"
     assert (out / "preview.png").exists(), r.stdout[-2000:]
@@ -46,10 +65,17 @@ def test_no_overflow(tmp_path):
     out = run_preview(tmp_path, "17:30")
     page = (out / "dashboard.html").read_text("utf-8")
     m = render.measure(page, 1872, 1404)
-    # every column fits its box exactly — no scroll, no overflow
+    # every column fits its box exactly — no vertical scroll, no overflow
     assert m["cols"], "no .col elements found"
     for scroll, client in m["cols"]:
-        assert scroll == client, f"column overflows: {scroll} > {client}"
+        assert scroll == client, f"column overflows vertically: {scroll} > {client}"
+    # ... and no horizontal overflow either (the 5-day cards must shrink, not
+    # push the column wider). .hl headline rows are exempt by design (ellipsis).
+    for scroll, client in m["colsw"]:
+        assert scroll == client, f"column overflows horizontally: {scroll} > {client}"
+    assert m["days"], "no .days grid found (demo weather should be live)"
+    dscroll, dclient = m["days"]
+    assert dscroll == dclient, f".days grid overflows horizontally: {dscroll} > {dclient}"
     x, y, w, h = m["clock"]
     assert abs(x - 1224) <= 1 and abs(y - 87) <= 1
     assert abs(w - 600) <= 1 and abs(h - 150) <= 1
@@ -83,3 +109,124 @@ def test_every_screen_same_layout(tmp_path):
     assert heads["23:00"] == "Tomorrow"
     assert heads["13:00"] == "Today"
     assert heads["09:00"] == "Today"
+
+
+# --- template-level tests (render.html with a crafted ctx; no browser) -------
+
+def test_footer_power_label():
+    # charging -> "USB power, clock ticking"; on battery -> "battery, deep sleep";
+    # no battery reading -> no power phrase at all.
+    page, _, _ = render.html(make_ctx(battery={"level": 82, "charging": True}))
+    assert "USB power, clock ticking" in page
+    assert "battery, deep sleep" not in page
+
+    page, _, _ = render.html(make_ctx(battery={"level": 82, "charging": False}))
+    assert "battery, deep sleep" in page
+    assert "USB power" not in page
+
+    page, _, _ = render.html(make_ctx(battery=None))
+    assert "USB power" not in page
+    assert "battery, deep sleep" not in page
+
+
+def test_comic_none_fallback():
+    # (a) no comic -> the smiley box says so and there is no <img> at all
+    page, _, _ = render.html(make_ctx(comic=None))
+    assert "No comic today" in page
+    assert "<img" not in page
+    # with a comic -> the image is shown and the fallback text is gone
+    page, _, _ = render.html(make_ctx(
+        comic={"source": "XKCD", "title": "t", "image": "data:image/png;base64,AAAA"}))
+    assert "<img" in page
+    assert "No comic today" not in page
+
+
+def test_empty_feed_message():
+    # (b) a feed that loaded with zero in-window items says so
+    page, _, _ = render.html(make_ctx(headlines=[{"name": "CNN", "items": []}]))
+    assert "Nothing in the past 3 h" in page
+
+
+def test_calendar_states():
+    # (c) no calendar configured vs. a calendar with nothing on it
+    page, _, _ = render.html(make_ctx(calendar=None, list_events=[]))
+    assert "No calendar configured" in page
+    page, _, _ = render.html(make_ctx(calendar={}, list_events=[]))
+    assert "Nothing scheduled" in page
+
+
+def test_month_cells():
+    # (d) dots cap at four, holidays get .hol, out-of-month days get .out
+    cell = lambda **kw: {"day": 1, "date": None, "in_month": True, "today": False,
+                         "holiday": False, "events": 0, **kw}
+    weeks = [[cell(day=1, events=6), cell(day=2, holiday=True), cell(day=3, in_month=False)]]
+    page, _, _ = render.html(make_ctx(month={"name": "December", "year": 2026,
+                                             "week": 50, "weeks": weeks}))
+    dots = re.findall(r'class="dots">(●+)<', page)
+    assert dots == ["●●●●"], f"six events must show exactly four dots, got {dots}"
+    assert 'class="cell hol"' in page
+    assert 'class="cell out"' in page
+
+
+def test_lowbattery_screen(tmp_path):
+    # (e) a low battery renders the charge-me screen instead of the dashboard
+    out = run_preview(tmp_path, "17:30", extra=["--battery", "5"])
+    page = (out / "dashboard.html").read_text("utf-8")
+    assert "I need a charge" in page
+    assert 'id="month"' not in page  # the three-column layout is replaced
+
+
+def test_trim_script_fires(tmp_path):
+    # (f) the trim order of layout.md §6: overloading the LAST feed makes the
+    # script drop rows from it (and only from it) until the column fits again,
+    # and dropping the comic image leaves the smiley, not an empty box.
+    import tempfile
+
+    from playwright.sync_api import sync_playwright
+
+    out = run_preview(tmp_path, "17:30")
+    page_html = (out / "dashboard.html").read_text("utf-8")
+    last_feed_rows = ("() => { const f = [...document.querySelectorAll('#news .feed')];"
+                      " return f[f.length - 1].querySelectorAll('.hl:not(.none)').length; }")
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "d.html"
+        src.write_text(page_html, "utf-8")
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            pg = browser.new_page(viewport={"width": 1872, "height": 1404},
+                                  device_scale_factor=1)
+            pg.goto(src.as_uri())
+            pg.evaluate("document.fonts.ready")
+            pg.wait_for_selector("body[data-ready]", timeout=10_000)
+            # the smiley waits hidden behind the comic image ...
+            assert pg.evaluate(
+                "getComputedStyle(document.querySelector('.comic .box .smiley')).display") == "none"
+            before = pg.evaluate(last_feed_rows)
+            # ... 25 extra long rows into the LAST feed ...
+            pg.evaluate("""() => {
+              const f = [...document.querySelectorAll('#news .feed')];
+              const last = f[f.length - 1];
+              for (let i = 0; i < 25; i++) {
+                const d = document.createElement('div');
+                d.className = 'hl';
+                d.textContent = 'A very long headline row injected to force the news column to overflow';
+                last.appendChild(d);
+              }
+            }""")
+            assert pg.evaluate(last_feed_rows) == before + 25
+            # ... then the trim runs: rows go from the bottom of the last feed ...
+            pg.evaluate("window.__trim()")
+            after = pg.evaluate(last_feed_rows)
+            assert after < 25, f"the last feed should be trimmed below the injected 25, got {after}"
+            # ... until the weather and news columns fit again
+            fits = pg.evaluate("""() => {
+              const wx = document.querySelector('.wx'), news = document.querySelector('#news');
+              return [wx.scrollHeight, wx.clientHeight, news.scrollHeight, news.clientHeight];
+            }""")
+            assert fits[0] == fits[1], f"weather column overflows after trim: {fits}"
+            assert fits[2] == fits[3], f"news column overflows after trim: {fits}"
+            # dropping the comic image (last trim step) leaves the smiley, not emptiness
+            pg.evaluate("document.querySelector('.comic .box img').remove()")
+            assert pg.evaluate(
+                "getComputedStyle(document.querySelector('.comic .box .smiley')).display") != "none"
+            browser.close()

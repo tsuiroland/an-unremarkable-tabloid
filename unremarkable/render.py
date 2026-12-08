@@ -94,11 +94,14 @@ def screenshot(page_html: str, w: int, h: int, on_page=None) -> Image.Image:
 
 
 def measure(page_html: str, w: int, h: int) -> dict[str, Any]:
-    """Geometry probe (Task 7, extended in Task 8): the #clock bounding box,
-    its computed font-size, and each .col's scrollHeight/clientHeight, measured
-    in the same ready-state as screenshot() (fonts loaded, body[data-ready]
-    set). Returns {'clock': [x, y, w, h], 'font_size': int,
-    'cols': [[scroll, client], ...], 'html': page_html}."""
+    """Geometry probe (Task 7, extended in Task 8 and the Task 7 fix pass):
+    the #clock bounding box, its computed font-size, and each .col's
+    scrollHeight/clientHeight (vertical) and scrollWidth/clientWidth
+    (horizontal), plus the 5-day .days grid's horizontal fit — all measured in
+    the same ready-state as screenshot() (fonts loaded, body[data-ready] set).
+    Returns {'clock': [x, y, w, h], 'font_size': int,
+    'cols': [[scrollH, clientH], ...], 'colsw': [[scrollW, clientW], ...],
+    'days': [scrollW, clientW] | None, 'html': page_html}."""
     result: dict[str, Any] = {}
 
     def probe(page) -> None:
@@ -108,6 +111,11 @@ def measure(page_html: str, w: int, h: int) -> dict[str, Any]:
             "() => parseInt(getComputedStyle(document.querySelector('#clock')).fontSize, 10)")
         result["cols"] = page.evaluate(
             "() => [...document.querySelectorAll('.col')].map(c => [c.scrollHeight, c.clientHeight])")
+        result["colsw"] = page.evaluate(
+            "() => [...document.querySelectorAll('.col')].map(c => [c.scrollWidth, c.clientWidth])")
+        result["days"] = page.evaluate(
+            "() => { const d = document.querySelector('.days');"
+            " return d ? [d.scrollWidth, d.clientWidth] : null; }")
 
     screenshot(page_html, w, h, on_page=probe)
     return {**result, "html": page_html}

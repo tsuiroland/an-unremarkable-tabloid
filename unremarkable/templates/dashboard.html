@@ -39,6 +39,9 @@
 {%- macro sadface(size) -%}
 <svg class="sad" width="{{ size }}" height="{{ size }}" viewBox="0 0 64 64" fill="none" stroke="#000" stroke-width="4" stroke-linecap="round"><circle cx="32" cy="32" r="27"/><circle cx="23" cy="26" r="3" fill="#000" stroke="none"/><circle cx="41" cy="26" r="3" fill="#000" stroke="none"/><path d="M21 46c6-7 16-7 22 0"/></svg>
 {%- endmacro -%}
+{%- macro smiley() -%}
+<svg class="smiley" width="110" height="110" viewBox="0 0 100 100" fill="none" stroke="#000" stroke-width="4"><circle cx="50" cy="50" r="42"/><circle cx="35" cy="40" r="4" fill="#000" stroke="none"/><circle cx="65" cy="40" r="4" fill="#000" stroke="none"/><path d="M28 58c6 12 38 12 44 0" stroke-linecap="round"/></svg>
+{%- endmacro -%}
 <!doctype html>
 <html lang="en">
 <head>
@@ -89,11 +92,16 @@
   .hour .t { font-size: 19px; color: var(--faint); font-weight: 600; }
   .hour .i { height: 40px; line-height: 40px; }
   .hour .d { font-size: 23px; font-weight: 640; }
-  .days { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-top: 16px; }
-  .day { border: 1.5px solid var(--ink); border-radius: 10px; padding: 8px 10px; text-align: center; }
-  .day .n { font-size: 19px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; }
+  /* minmax(0, 1fr) so the cards shrink below their min-content instead of
+     pushing the column wider; the text ellipses rather than overflows */
+  .days { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+  .day { border: 1.5px solid var(--ink); border-radius: 10px; padding: 8px 6px; text-align: center;
+         min-width: 0; overflow: hidden; }
+  .day .n { font-size: 19px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .day .i { font-size: 30px; line-height: 40px; }
-  .day .hl { font-size: 21px; font-weight: 600; }
+  .day .hl { font-size: 19px; font-weight: 600; white-space: nowrap; overflow: hidden;
+             text-overflow: ellipsis; }
   .day .hl span { color: var(--faint); font-weight: 500; }
 
   /* daily comic, pinned to the bottom of the weather column */
@@ -102,6 +110,9 @@
                 display: flex; align-items: center; justify-content: center; flex-direction: column;
                 color: var(--soft); gap: 12px; overflow: hidden; }
   .comic .box img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  /* the smiley hides behind the comic image; when the trim drops the image it
+     shows itself, so the box is never empty (docs/layout.md §6) */
+  .comic .box img + .smiley { display: none; }
   .comic .box b { font-family: "Fraunces"; font-style: italic; font-weight: 500; font-size: 30px; color: var(--ink); }
   .comic .cap { font-size: 20px; color: var(--faint); margin-top: 8px; white-space: nowrap;
                 overflow: hidden; text-overflow: ellipsis; }
@@ -114,10 +125,13 @@
   .grid .wd { font-size: 18px; font-weight: 700; letter-spacing: 2px; text-align: center;
               color: var(--soft); padding-bottom: 6px; border-bottom: 1.5px solid var(--rule); }
   .cell { height: 90px; border-bottom: 1px solid #c8c8c8; border-right: 1px solid #c8c8c8;
-          padding: 6px 8px; position: relative; }
+          padding: 6px 8px; position: relative; overflow: hidden; }
+  /* the 7 weekday headers are children 1-7 of .grid, so the first Saturday cell
+     is child 14 — every 7th child after that is a row's last column, which
+     drops its right border (the SAT header itself is not a .cell, so it is untouched) */
   .cell:nth-child(7n) { border-right: 0; }
   .cell .dn { font-size: 22px; font-weight: 600; text-align: right; }
-  .cell .dots { position: absolute; left: 8px; bottom: 8px; font-size: 14px; letter-spacing: 3px; }
+  .cell .dots { position: absolute; left: 8px; bottom: 8px; font-size: 13px; letter-spacing: 2px; }
   .cell.out { color: #b0b0b0; }
   .cell.hol .dn { color: var(--soft); font-style: italic; }
   .cell.today { background: #000; color: #fff; }
@@ -198,8 +212,9 @@
       <div class="box">
         {% if comic %}
           <img src="{{ comic.image }}" alt="">
+          {{ smiley() }}
         {% else %}
-          <svg width="110" height="110" viewBox="0 0 100 100" fill="none" stroke="#000" stroke-width="4"><circle cx="50" cy="50" r="42"/><circle cx="35" cy="40" r="4" fill="#000" stroke="none"/><circle cx="65" cy="40" r="4" fill="#000" stroke="none"/><path d="M28 58c6 12 38 12 44 0" stroke-linecap="round"/></svg>
+          {{ smiley() }}
           <div><b>No comic today</b></div>
         {% endif %}
       </div>
@@ -253,49 +268,54 @@
   </main>
 
   <footer>
-    <span>Updated {{ updated }}{% if battery %} · {{ 'Charging' if battery.charging else 'USB power' }}{% endif %}{% for p in problems %} · <span class="warn">{{ p }}</span>{% endfor %}</span>
+    <span>Updated {{ updated }}{% if battery %} · {{ 'USB power, clock ticking' if battery.charging else 'battery, deep sleep' }}{% endif %}{% for p in problems %} · <span class="warn">{{ p }}</span>{% endfor %}</span>
     <span>{% if battery %}Tablet {{ battery.level }} % · {% endif %}reMarkable 1</span>
   </footer>
 </div>
 <script>
 // Trim to fit (docs/layout.md §6), in order, never shrinking below the spec sizes:
-// weather column: comic caption, then the AQI line, then the comic image (smiley only);
-// calendar column: the list from 4 to 2 rows, then the other-day line;
-// news column: drop rows from the bottom of the LAST feed first, then the previous feed.
+// weather column: comic caption, then the AQI line, then the comic image (the
+// smiley shows itself via CSS); calendar column: the list from 4 to 2 rows,
+// then the other-day line; news column: drop rows from the bottom of the LAST
+// feed first, then the previous feed. Exposed as window.__trim so tests can
+// re-run it after changing the DOM.
 (async () => {
   await document.fonts.ready;
   await Promise.all([...document.images].map(i => i.decode().catch(() => {})));
   const over = el => el && el.scrollHeight > el.clientHeight + 1;
   const wx = document.querySelector('.wx'), cal = document.querySelector('.cal'),
         news = document.querySelector('#news');
-  let guard = 40;
-  while (over(wx) && guard--) {
-    const cap = wx.querySelector('.comic .cap');
-    if (cap) { cap.remove(); continue; }
-    const aqi = wx.querySelector('.aqi');
-    if (aqi) { aqi.remove(); continue; }
-    const img = wx.querySelector('.comic .box img');
-    if (img) { img.remove(); continue; }
-    break;
-  }
-  guard = 40;
-  while (over(cal) && guard--) {
-    const rows = cal.querySelectorAll('.ev');
-    if (rows.length > 2) { rows[rows.length - 1].remove(); continue; }
-    const tmr = cal.querySelector('.tmr');
-    if (tmr) { tmr.remove(); continue; }
-    break;
-  }
-  guard = 80;
-  while (over(news) && guard--) {
-    const feeds = [...news.querySelectorAll('.feed')].reverse();
-    let trimmed = false;
-    for (const f of feeds) {
-      const rows = f.querySelectorAll('.hl:not(.none)');
-      if (rows.length > 1) { rows[rows.length - 1].remove(); trimmed = true; break; }
+  window.__trim = () => {
+    let guard = 40;
+    while (over(wx) && guard--) {
+      const cap = wx.querySelector('.comic .cap');
+      if (cap) { cap.remove(); continue; }
+      const aqi = wx.querySelector('.aqi');
+      if (aqi) { aqi.remove(); continue; }
+      const img = wx.querySelector('.comic .box img');
+      if (img) { img.remove(); continue; }
+      break;
     }
-    if (!trimmed) break;
-  }
+    guard = 40;
+    while (over(cal) && guard--) {
+      const rows = cal.querySelectorAll('.ev');
+      if (rows.length > 2) { rows[rows.length - 1].remove(); continue; }
+      const tmr = cal.querySelector('.tmr');
+      if (tmr) { tmr.remove(); continue; }
+      break;
+    }
+    guard = 80;
+    while (over(news) && guard--) {
+      const feeds = [...news.querySelectorAll('.feed')].reverse();
+      let trimmed = false;
+      for (const f of feeds) {
+        const rows = f.querySelectorAll('.hl:not(.none)');
+        if (rows.length > 1) { rows[rows.length - 1].remove(); trimmed = true; break; }
+      }
+      if (!trimmed) break;
+    }
+  };
+  window.__trim();
   document.body.dataset.ready = '1';
 })();
 </script>

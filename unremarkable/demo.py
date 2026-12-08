@@ -27,15 +27,11 @@ DEMO_CONFIG = {
     "location": {"name": "Brooklyn, NY", "latitude": 40.6782, "longitude": -73.9442,
                  "timezone": "America/New_York"},
     "units": {"temperature": "fahrenheit", "aqi": "us"},
-    "ticktick": {"enabled": True, "max_items": 6},
+    "ticktick": {"enabled": False},  # the layout-v2 template shows no tasks
     "calendar": {"days_ahead": 3},
     "comic": {"sources": []},         # the sample comic below; no live fetch
     "headlines": {"enabled": False},  # the sample headlines below; no live fetch
 }
-
-
-def _task(title: str, when: str = "", high: bool = False) -> dict[str, Any]:
-    return {"title": title, "when": when, "high": high}
 
 
 def _demo_ics(tz: ZoneInfo, today: dt.date) -> str:
@@ -123,34 +119,11 @@ def collect(base: Path, battery: dict[str, Any] | None = None, at: dt.time | Non
     cfg["calendar"]["ics_urls"] = ["data:text/calendar;base64,"
                                    + base64.b64encode(ics.encode()).decode()]
     ctx = data.collect(cfg, base, battery=battery or {"level": 82, "charging": False}, at=at)
-    today = ctx["now"].date()
-    day = lambda n: today + dt.timedelta(days=n)  # noqa: E731
     # Sample comic and headlines: deterministic, and real news stays out of
-    # screenshots. month/list_events/other_line already came from collect().
+    # screenshots. month/list_events/other_line already came from collect(). The
+    # layout-v2 template shows no tasks/sports/notes, so the demo does not
+    # fabricate them (TickTick is disabled in DEMO_CONFIG above).
     ctx["comic"] = {"source": "War and Peas", "title": "The Grim Reaper's day off",
                     "image": _demo_comic_image(), "url": "", "link": "", "published": None}
     ctx["headlines"] = DEMO_HEADLINES
-    groups = [
-        {"name": "Home", "items": [
-            _task("Renew car insurance", "Overdue", True), _task("Book flights for the holidays", "Today"),
-            _task("Fix the squeaky hinge"), _task("Return library books", "Sat"),
-            _task("Order more coffee beans"), _task("Call grandma"), _task("Water the ferns")]},
-        {"name": "Work", "items": [
-            _task("Ship the onboarding redesign", "Today 3 PM", True), _task("Review Sam's pull request", "Today"),
-            _task("Draft Q1 roadmap", "Fri"), _task("Update the status page copy"),
-            _task("Prep slides for all-hands", "Mon")]},
-    ]
-    ctx["tasks"] = {"groups": groups, "items": [i for g in groups for i in g["items"]],
-                    "count": sum(len(g["items"]) for g in groups)}
-    ctx["sports"] = [{
-        "name": "Knicks", "sport": "basketball",
-        "next": {"opponent": "Celtics", "home": True, "competition": "NBA", "day": f"{day(2):%a %b} {day(2).day}",
-                 "time": "7:30 PM", "venue": "", "days_away": 2},
-        "last": {"opponent": "Heat", "score": "112–104", "result": "W", "home": False},
-        "table": {"rank": "2", "points": None, "record": "14–6", "group": None},
-    }]
-    ctx["notes"] = []
-    items = ctx["tasks"]["items"]
-    ctx["due_today"] = [i for i in items if i["when"].startswith(("Overdue", "Today"))]
-    ctx["due_tomorrow"] = ctx["due_today"] + [i for i in items if i["when"] == "Sat"][:1]
     return ctx

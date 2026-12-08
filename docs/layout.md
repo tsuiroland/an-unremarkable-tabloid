@@ -54,20 +54,20 @@ is kept in git history — see §9.
 | Title | 48 | ~108 | ≤ 1000 | 84 | Fraunces italic, weight 420 |
 | Date line | right-aligned | 48 | auto | 32 | "TUESDAY · December 8": weekday 24 px caps, day 28 px Fraunces bold |
 | **`#clock`** | **1224** | **87** | **600** | **150** | fixed box; HH:MM Fraunces 700, 150 px, tabular figures, right-aligned. Host draws the snapshot time; the daemon blits into the same box (rect from `clock.json`) |
-| Main | 48 | 257 | 1776 | 945 | grid `580 / 560 / 592`, gap 22, 1.5 px rules between columns |
-| Weather column | 48 | 257 | 580 | 945 | top-down: now, feels, AQI, hourly, 5-day cards; comic block pinned to the bottom |
+| Main | 48 | 257 | 1776 | 1032 | grid `580 / 560 / 592`, gap 22, 1.5 px rules between columns |
+| Weather column | 48 | 257 | 580 | 1032 | top-down: now, feels, AQI, hourly, 5-day cards; comic block pinned to the bottom |
 | "now" row | 48 | 257 | 558 | 190 | icon 140 px + temperature 190 px (unit superscript 76) |
 | Feels / AQI lines | 48 | ~460 | 558 | 2 × 38 | 25 px, grey |
 | Hourly strip | 48 | ~540 | 558 | ~125 | 10 cells (label 19, icon 32, temp 23) |
 | 5-day cards | 48 | ~680 | 558 | ~115 | 5 cards, 1.5 px border, radius 10: weekday 19 caps, icon 30, "23° / 17°" |
 | Comic block | 48 | bottom | 558 | ~390 | kicker "DAILY LAUGH · CHANGES 08:30" (20 px), image box 557 × 300 (1.5 px border, radius 10), caption 20 px grey |
-| Calendar column | 650 | 257 | 560 | 945 | month grid, then "Today" events, "Tomorrow" line pinned to the bottom |
+| Calendar column | 650 | 257 | 560 | 1032 | month grid, then "Today" events, "Tomorrow" line pinned to the bottom |
 | Month head | 650 | 257 | 560 | 48 | "December 2026" Fraunces 700 40 px left; ISO week "WEEK 50" 24 px grey right |
 | Weekday row | 650 | ~313 | 560 | 30 | SUN…SAT 18 px caps, 1.5 px rule below |
 | Month grid | 650 | ~343 | 560 | rows × 90 | 7 columns × 80 px, 5 or 6 rows; cells: day number 22 px top-right, event dots (● per event, max 4) bottom-left; today = black cell, white text; days outside the month grey `#b0b0b0`; public holidays italic |
 | "Today" head + events | 650 | after grid | 516 | 36 + 4 × 48 | h2 22 px caps; event rows: time 21 px grey (88 px) + title 26 px, one line, ellipsis; max 4 events |
 | "Tomorrow" line | 650 | bottom | 516 | 36 | 22 px grey: "Tomorrow: 10:00 Dentist · 15:00 Budget call…" |
-| News column | 1232 | 257 | 592 | 945 | three feed sections in `headlines.feeds` order |
+| News column | 1232 | 257 | 592 | 1032 | three feed sections in `headlines.feeds` order |
 | Footer | 48 | 1350 | 1776 | 56 | "Updated HH:MM · power · clock" left; tablet battery + model right; 5 px rule above |
 
 Rotation mapping for the daemon (PIL `rotate(90, expand=True)`, counter-clockwise):
@@ -125,7 +125,8 @@ checks the rotated PNG.
 The page never scrolls (`overflow: hidden`), so when content exceeds a region it is trimmed in
 this order, never shrunk below the sizes in §4:
 
-1. Weather column: comic caption first, then the AQI line, then the comic image (smiley only).
+1. Weather column: comic caption first, then the AQI line, then the comic image — the box then
+   shows the smiley, not an empty box.
 2. Calendar column: "Today" list from 4 to 2 events, then the "Tomorrow" line.
 3. News column: drop items from the bottom of the **last** feed first, then the previous feed
    (reverse `feeds` order) — CNN keeps its ten longest.
@@ -133,8 +134,9 @@ this order, never shrunk below the sizes in §4:
 
 Fit check (worst case: 30 headlines, 6-row month, 4 events, comic present) is measured by the
 mock's title line: `chromium --headless=new --dump-dom docs/layout-mock.html | grep -o
-'<title>[^<]*'` must show `cols(scroll/client)=945/945 945/945 945/945` — equal pairs mean no
-overflow. v2 passes (measured 8 Dec 2026).
+'<title>[^<]*'` must show `cols(scroll/client)=1032/1032 1032/1032 1032/1032` — equal pairs mean no
+overflow. v2 passes (measured 8 Dec 2026; column height corrected from the stale 945 in the
+Task 7 fix pass).
 
 ## 7. Variants considered for later
 
