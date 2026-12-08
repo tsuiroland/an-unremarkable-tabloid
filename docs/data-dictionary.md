@@ -46,7 +46,10 @@ is tabloid as cloned. Types are Python-ish on the host side, C structs on the de
 | `calendar` | `{today: list[event], upcoming: list[day]}` or None | sources/calendar | `event = {title:str, time:str ("All day" or "HH:MM"), all_day:bool}`; `day = {date:date, label:str, events:list[event]}` |
 | `month` | `{name:str, year:int, week:int, weeks:list[list[cell]]}` **ours** | data.py (from the same iCal data) | `cell = {day:int, date:date, in_month:bool, today:bool, holiday:bool, events:int}`; 5 or 6 weeks, Sunday first |
 | `comic` | `{source:str, title:str, image:str (file path), url:str, published:datetime}` or None **ours** | sources/comic.py | Deterministic per local date; `None` → "No comic today" box |
-| `tm` | `{events: list[event], date}` or None | data.py | Tomorrow |
+| `list_day` | `"today"` or `"tomorrow"` (the night screen lists tomorrow) **ours** | data.py | Drives the list head under the month grid |
+| `list_events` | list[event], at most 4 **ours** | data.py | Today: the filtered upcoming events (calendar['today']); tomorrow: calendar['by_day'][tomorrow] |
+| `other_line` | list[`{time: str, title: str}`], at most 2 **ours** | data.py | The other day's first events, for the line at the bottom of the calendar column |
+| `tm`, `xkcd`, `onthisday`, `glance` | None | data.py | Retired on this branch (kept in the context as None so old guards render); the comic module replaced `xkcd` |
 | `tasks` | list[task] | sources/ticktick | `task = {title:str, when:str, high:bool, list:str}` |
 | `due_today`, `due_tomorrow` | list[task] | data.py | |
 | `headlines` | list[feed] | sources/extras.headlines | `feed = {name:str, items:list[{title:str, source:str, published:datetime **ours**}]}`; already windowed, capped, deduped |
@@ -90,7 +93,7 @@ Windowing rule (ours): keep items with `published ≥ now − max_age_hours`, ne
 | File | Direction | Format | Written by | Read by |
 |---|---|---|---|---|
 | `dashboard.png` | host → tablet | PNG, 1404×1872, 16 grey levels | device.py on push | `tabloid-show` |
-| `clock.json` | host → tablet | JSON `{"x": int, "y": int, "w": int, "h": int, "size": int}` — panel pixels after rotation | render.py (ours) → device.py | `tabloid-clock` (ours) |
+| `clock.json` | host → tablet | JSON `{"x": int, "y": int, "w": int, "h": int, "size": int, "cw": int, "ch": int, "waveform": str}` — panel pixels after rotation (measured from `#clock` each render), `size` = font px, `cw`/`ch` = glyph cell, `waveform` from `[clock]` (default `A2`; settled by the Task 11 spike). Alignment contract: `#clock` centers its text with `letter-spacing: 0`, so the string is five cells of `cw × ch` centered in the rect — the daemon blits exactly that and the page clock and the tick coincide | render.py (ours) → device.py | `tabloid-clock` (ours) |
 | `clock-glyphs.png` | host → tablet, when its sha256 changes | PNG, 8-bit grey, 11 cells in order `0 1 2 3 4 5 6 7 8 9 :`, each cell `cw × ch`, background 255, glyph 0 | render.py (ours) | `tabloid-clock` (ours) |
 | `offset` | host → tablet | ASCII int, UTC offset seconds (HKT `28800`) | device.py each push | sleep-loop.sh, tabloid-clock |
 | `busy` | host → tablet | empty file; mtime = push start; ignored once 5 min old | device.py | sleep-loop.sh, tabloid-clock |
