@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+  <channel>
+    <title>War and Peas</title>
+    <link>https://warandpeas.com/</link>
+    <description>Daily comics for cynics</description>
+    <item>
+      <title>Zephyr Quokka Sonata</title>
+      <link>https://warandpeas.com/comic/0/</link>
+      <pubDate>Sun, 06 Dec 2026 09:00:00 +0800</pubDate>
+      <enclosure url="https://example.invalid/wap/i0.png" type="image/png" length="12345"/>
+      <description><![CDATA[<p>Zephyr Quokka Sonata</p>]]></description>
+    </item>
+    <item>
+      <title>Marbles Attic Gravity</title>
+      <link>https://warandpeas.com/comic/1/</link>
+      <pubDate>Fri, 04 Dec 2026 09:00:00 +0800</pubDate>
+      <enclosure url="https://example.invalid/wap/i1.png" type="image/png" length="12345"/>
+      <description><![CDATA[<p>Marbles Attic Gravity</p>]]></description>
+    </item>
+    <item>
+      <title>Waffles Volcano Diplomacy</title>
+      <link>https://warandpeas.com/comic/2/</link>
+      <pubDate>Wed, 02 Dec 2026 09:00:00 +0800</pubDate>
+      <enclosure url="https://example.invalid/wap/i2.png" type="image/png" length="12345"/>
+      <description><![CDATA[<p>Waffles Volcano Diplomacy</p>]]></description>
+    </item>
+    <item>
+      <title>Penguin Subway Ballet</title>
+      <link>https://warandpeas.com/comic/3/</link>
+      <pubDate>Mon, 30 Nov 2026 09:00:00 +0800</pubDate>
+      <enclosure url="https://example.invalid/wap/i3.png" type="image/png" length="12345"/>
+      <description><![CDATA[<p>Penguin Subway Ballet</p>]]></description>
+    </item>
+    <item>
+      <title>Cactus Karaoke Midnight</title>
+      <link>https://warandpeas.com/comic/4/</link>
+      <pubDate>Sat, 28 Nov 2026 09:00:00 +0800</pubDate>
+      <enclosure url="https://example.invalid/wap/i4.png" type="image/png" length="12345"/>
+      <description><![CDATA[<p>Cactus Karaoke Midnight</p>]]></description>
+    </item>
+    <item>
+      <title>Telescope Banana Republic</title>
+      <link>https://warandpeas.com/comic/5/</link>
+      <pubDate>Thu, 26 Nov 2026 09:00:00 +0800</pubDate>
+      <enclosure url="https://example.invalid/wap/i5.png" type="image/png" length="12345"/>
+      <description><![CDATA[<p>Telescope Banana Republic</p>]]></description>
+    </item>
+    <item>
+      <title>Lighthouse Pickle Orchestra</title>
+      <link>https://warandpeas.com/comic/6/</link>
+      <pubDate>Tue, 24 Nov 2026 09:00:00 +0800</pubDate>
+      <enclosure url="https://example.invalid/wap/i6.png" type="image/png" length="12345"/>
+      <description><![CDATA[<p>Lighthouse Pickle Orchestra</p>]]></description>
+    </item>
+    <item>
+      <title>Snowball Espresso Carnival</title>
+      <link>https://warandpeas.com/comic/7/</link>
+      <pubDate>Sun, 22 Nov 2026 09:00:00 +0800</pubDate>
+      <enclosure url="https://example.invalid/wap/i7.png" type="image/png" length="12345"/>
+      <description><![CDATA[<p>Snowball Espresso Carnival</p>]]></description>
+    </item>
+    <item>
+      <title>Keyboard Falcon Aquarium</title>
+      <link>https://warandpeas.com/comic/8/</link>
+      <pubDate>Fri, 20 Nov 2026 09:00:00 +0800</pubDate>
+      <enclosure url="https://example.invalid/wap/i8.png" type="image/png" length="12345"/>
+      <description><![CDATA[<p>Keyboard Falcon Aquarium</p>]]></description>
+    </item>
+    <item>
+      <title>Tornado Bagpipe Library</title>
+      <link>https://warandpeas.com/comic/9/</link>
+      <pubDate>Wed, 18 Nov 2026 09:00:00 +0800</pubDate>
+      <enclosure url="https://example.invalid/wap/i9.png" type="image/png" length="12345"/>
+      <description><![CDATA[<p>Tornado Bagpipe Library</p>]]></description>
+    </item>
+  </channel>
+</rss>
