@@ -15,3 +15,6 @@ device/rm2/build/
 # reference clone of usetrmnl/trmnl-remarkable (not part of this project)
 trmnl-remarkable/
 config.toml.bak
+
+# agent worktrees (never commit these)
+.worktrees/
