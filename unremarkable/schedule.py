@@ -26,6 +26,13 @@ def _esc(value: str) -> str:
     return value.replace("%", "%%")
 
 
+def _arg(value: str) -> str:
+    """One path or argument of a unit line: specifier-escaped, and double-quoted
+    when it contains whitespace (systemd splits an unquoted line at spaces)."""
+    v = _esc(value).replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{v}"' if any(ch.isspace() for ch in v) else v
+
+
 def _unit_dir() -> Path:
     return Path.home() / ".config" / "systemd" / "user"
 
@@ -39,8 +46,9 @@ def _fire_rule(minutes: int) -> str:
 
 def unit_texts(base: Path, py: str, minutes: int) -> tuple[str, str]:
     """The (service, timer) unit texts for a refresh every `minutes` minutes."""
-    b, p = _esc(str(base)), _esc(py)
+    b, p = _arg(str(base)), _arg(py)
     path = _esc(os.environ.get("PATH", ""))
+    log = _arg(f"append:{base}/logs/tabloid.log")
     service = (
         "[Unit]\n"
         "Description=tabloid refresh\n"
@@ -48,9 +56,13 @@ def unit_texts(base: Path, py: str, minutes: int) -> tuple[str, str]:
         "[Service]\n"
         f"WorkingDirectory={b}\n"
         f"ExecStart={p} -m unremarkable --dir {b} run\n"
-        f"Environment=PATH={path}\n"
-        f"StandardOutput=append:{b}/logs/tabloid.log\n"
+        f'Environment="PATH={path}"\n'
+        f"StandardOutput={log}\n"
         "StandardError=inherit\n"
+        # A stalled run (an SSH hang) is killed so later fires still happen:
+        # systemd will not start a second instance while this one is active.
+        "RuntimeMaxSec=600\n"
+        "TimeoutStopSec=20\n"
     )
     # On the clock when the interval divides the hour (systemd rejects a step
     # >= 60), else one explicit OnCalendar line per minute mark.
@@ -127,8 +139,13 @@ def install(base: Path, minutes: int) -> str:
             service, timer = unit_texts(base, sys.executable, minutes)
             (unitdir / f"{UNIT}.service").write_text(service, "utf-8")
             (unitdir / f"{UNIT}.timer").write_text(timer, "utf-8")
-            subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
-            subprocess.run(["systemctl", "--user", "enable", "--now", f"{UNIT}.timer"], check=True)
+            try:
+                subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
+                subprocess.run(["systemctl", "--user", "enable", "--now", f"{UNIT}.timer"], check=True)
+            except subprocess.CalledProcessError as e:
+                return f"systemctl {e.cmd[-1]} failed (exit {e.returncode}) — the units are in {unitdir}"
+            # Re-arm: an already-active timer only picks up a changed OnCalendar when restarted.
+            subprocess.run(["systemctl", "--user", "restart", f"{UNIT}.timer"], capture_output=True)
             return (f"Installed systemd user timer {UNIT}.timer — next fire: "
                     f"{_fire_rule(minutes)} (see `systemctl --user list-timers {UNIT}.timer`)")
     line = f"*/{minutes} * * * * cd {base} && {subprocess.list2cmdline(cmd)} >> {base}/logs/tabloid.log 2>&1"
@@ -147,10 +164,13 @@ def remove() -> str:
         return "Removed the scheduled tasks"
     if sys.platform == "linux":
         unitdir = _unit_dir()
+        service, timer = unitdir / f"{UNIT}.service", unitdir / f"{UNIT}.timer"
+        if not service.exists() and not timer.exists():
+            return f"{UNIT}.timer is not installed"
         subprocess.run(["systemctl", "--user", "disable", "--now", f"{UNIT}.timer"],
                        capture_output=True)
-        (unitdir / f"{UNIT}.service").unlink(missing_ok=True)
-        (unitdir / f"{UNIT}.timer").unlink(missing_ok=True)
+        service.unlink(missing_ok=True)
+        timer.unlink(missing_ok=True)
         subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True)
         return f"Removed the systemd user timer {UNIT}.timer"
     return "Remove the tabloid line with `crontab -e`"
@@ -166,7 +186,9 @@ def status() -> str:
     if sys.platform == "linux":
         r = subprocess.run(["systemctl", "--user", "is-enabled", f"{UNIT}.timer"],
                            capture_output=True, text=True)
-        enabled = r.stdout.strip() if r.returncode == 0 else "not-found"
+        # is-enabled prints the state ("enabled", "disabled", "masked", ...) and
+        # exits non-zero for everything but enabled; "not-found" when silent.
+        enabled = r.stdout.strip() or ("enabled" if r.returncode == 0 else "not-found")
         msg = f"{UNIT}.timer: {enabled}"
         t = subprocess.run(["systemctl", "--user", "list-timers", "--no-pager"],
                            capture_output=True, text=True)

@@ -15,7 +15,7 @@ the last page stays on the screen, because e-ink needs no power to hold an image
 
 ## This fork: an rM1 wall dashboard
 
-This fork (`rm1-dashboard-impl` branch) turns a reMarkable 1 into a landscape wall dashboard
+This fork (branch `rm1-dashboard`) turns a reMarkable 1 into a landscape wall dashboard
 for one deployment: "The Tsui Times", Hong Kong. It shows:
 
 - **Weather** for Hong Kong (Open-Meteo): now, feels-like, AQI, hourly strip, 5-day cards

@@ -14,6 +14,11 @@ import pytest
 
 from unremarkable import schedule
 
+# Captured before any monkeypatch: test_verify_units must run the real binary
+# (schedule.subprocess IS the global subprocess module, so patching
+# schedule.subprocess.run would fake the verification too).
+REAL_RUN = subprocess.run
+
 
 class FakeRun:
     """Records every command; answers canned (returncode, stdout) by substring."""
@@ -47,7 +52,7 @@ def test_unit_texts_30(tmp_path):
     assert "Description=tabloid refresh" in service
     assert f"WorkingDirectory={base}" in service
     assert f"ExecStart=/usr/bin/python3 -m unremarkable --dir {base} run" in service
-    assert "Environment=PATH=" in service
+    assert f'Environment="PATH=' in service  # quoted as a whole: PATH values may contain spaces
     assert f"StandardOutput=append:{base}/logs/tabloid.log" in service
     assert "StandardError=inherit" in service
     assert "OnCalendar=*-*-* *:00/30:00" in timer
@@ -111,18 +116,66 @@ def test_install_without_systemd_falls_back(tmp_path, monkeypatch):
 
 
 def test_verify_units(tmp_path, monkeypatch):
-    """The written units pass `systemd-analyze --user verify` (skipped if absent)."""
+    """The written units pass a REAL `systemd-analyze --user verify` (skipped if absent)."""
     if not shutil.which("systemd-analyze"):
         pytest.skip("systemd-analyze not installed")
     fake = FakeRun()
     _linux(monkeypatch, tmp_path, fake)
     schedule.install(tmp_path / "base", 30)
     unitdir = tmp_path / ".config" / "systemd" / "user"
-    r = subprocess.run(
+    assert any("systemd-analyze" not in " ".join(c) for c in fake.calls)
+    r = REAL_RUN(
         ["systemd-analyze", "--user", "verify",
          str(unitdir / "tabloid-refresh.service"), str(unitdir / "tabloid-refresh.timer")],
         capture_output=True, text=True)
     assert r.returncode == 0, f"verify failed:\n{r.stdout}\n{r.stderr}"
+    # Prove the check is real: a deliberately broken copy must fail it.
+    broken = unitdir / "tabloid-refresh.service"
+    broken.write_text(broken.read_text("utf-8").replace("ExecStart=", "ExecStart=\n"))
+    r = REAL_RUN(["systemd-analyze", "--user", "verify", str(broken)],
+                 capture_output=True, text=True)
+    assert r.returncode != 0, "a broken unit must fail systemd-analyze verify"
+
+
+def test_unit_texts_quote_spaces(tmp_path):
+    """systemd splits an unquoted line at whitespace: paths with spaces are quoted,
+    and % is doubled (unit-file specifier escape)."""
+    base, py = tmp_path / "my dir", "/opt/py thon/python"
+    service, _ = schedule.unit_texts(base, py, 30)
+    b = str(base)
+    assert f'WorkingDirectory="{b}"' in service, service
+    assert f'ExecStart="{py}" -m unremarkable --dir "{b}" run' in service, service
+    assert f'StandardOutput="append:{b}/logs/tabloid.log"' in service, service
+    service2, _ = schedule.unit_texts(tmp_path / "100%dir", py, 30)
+    assert "100%%dir" in service2, service2
+
+
+def test_service_bounds_a_hung_run(tmp_path):
+    """A stalled run (an SSH hang) must be killed so later timer fires still happen."""
+    service, _ = schedule.unit_texts(tmp_path, "/py", 30)
+    assert "RuntimeMaxSec=600" in service, service
+    assert "TimeoutStopSec=20" in service, service
+
+
+def test_install_restarts_the_timer(tmp_path, monkeypatch):
+    """Re-running install() after a config change must re-arm the timer."""
+    fake = FakeRun()
+    _linux(monkeypatch, tmp_path, fake)
+    schedule.install(tmp_path / "base", 30)
+    flat = fake.flat()
+    assert any("systemctl --user restart tabloid-refresh.timer" in f for f in flat), flat
+    assert flat.index(next(f for f in flat if "enable --now" in f)) < \
+        flat.index(next(f for f in flat if "restart tabloid-refresh.timer" in f)), flat
+
+
+def test_status_reports_disabled_and_remove_is_honest(tmp_path, monkeypatch):
+    fake = FakeRun(**{"is-enabled": (1, "disabled\n")})
+    _linux(monkeypatch, tmp_path, fake)
+    assert "disabled" in schedule.status()
+    fake.calls.clear()  # status() itself calls systemctl
+    msg = schedule.remove()  # nothing was installed in this fake home
+    assert "not installed" in msg.lower(), msg
+    assert fake.calls == [], fake.calls
 
 
 def test_remove_and_status(tmp_path, monkeypatch):
