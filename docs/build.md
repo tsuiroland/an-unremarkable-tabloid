@@ -16,3 +16,25 @@ Built from source on 2026-12-08 from `device/main.go` (module `tabloid-show`, go
   `2eb7a8206e9da4920a5036d9383518e7e5d40c6ba2cfe2a09ceb2a891c4b1d00`
 
 Both are `ELF 32-bit LSB executable, ARM, EABI5 ... statically linked, stripped`.
+## tabloid-clock-armv7
+
+Built from source on 2026-12-09 from `device/clock/` (package `main` of module
+`tabloid-show`, using `device/epdc`). It replaces the text placeholder shipped by Task 9.
+
+- Toolchain: `go version go1.27.4 linux/amd64` (mise)
+- Build command (from `device/`):
+  `GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o ../unremarkable/bin/tabloid-clock-armv7 ./clock`
+- sha256 (shipped):
+  `5374bc9cc72118b2d3b05bada7ffb10be1bb645af9a5b754d8e689841fa35dda`
+- `file`: `ELF 32-bit LSB executable, ARM, EABI5 version 1 (SYSV), statically linked, stripped`
+
+## tabloid-show-armv7 — rebuilt 2026-12-09 after the `epdc` package split
+
+Same source and behaviour; `device/main.go` now uses `device/epdc` for the framebuffer
+and EPDC ioctls (shared with the clock daemon). CLI unchanged.
+
+- Build command (from `device/`):
+  `GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o ../unremarkable/bin/tabloid-show-armv7 .`
+- sha256 (shipped now):
+  `33c001c4fd1379f08a2b94f84da3362de94e2faf5f7fb4ed98a4502046cb71e2`
+- sha256 (replaced, from 2026-12-08): `0cd2898321fa2ae5ecec3fa8c6b88d1ba5fbe6370f9cb35323ac80f975b2b01e`
