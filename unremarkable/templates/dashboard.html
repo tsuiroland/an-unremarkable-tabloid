@@ -1,4 +1,4 @@
-{#- tabloid dashboard template.
+{#- tabloid dashboard template — layout v2 (docs/layout.md).
     Rendered by headless Chromium at the panel's exact pixel size, then
     converted to 16 greys. Keep text black; use grey only for secondary text
     and rules. Everything in `ctx` comes from unremarkable/data.py. -#}
@@ -36,6 +36,9 @@
 {%- endif -%}
 </svg>
 {%- endmacro -%}
+{%- macro sadface(size) -%}
+<svg class="sad" width="{{ size }}" height="{{ size }}" viewBox="0 0 64 64" fill="none" stroke="#000" stroke-width="4" stroke-linecap="round"><circle cx="32" cy="32" r="27"/><circle cx="23" cy="26" r="3" fill="#000" stroke="none"/><circle cx="41" cy="26" r="3" fill="#000" stroke="none"/><path d="M21 46c6-7 16-7 22 0"/></svg>
+{%- endmacro -%}
 <!doctype html>
 <html lang="en">
 <head>
@@ -48,393 +51,250 @@
   :root { --ink: #000; --soft: #3a3a3a; --faint: #6e6e6e; --rule: #000; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: {{ width }}px; height: {{ height }}px; background: #fff; color: var(--ink); overflow: hidden; }
-  body { font-family: "Inter", sans-serif; font-size: 30px; line-height: 1.3;
-         -webkit-font-smoothing: antialiased; font-feature-settings: "tnum" 1, "ss01" 1; }
-  .serif { font-family: "Fraunces", serif; font-variation-settings: "SOFT" 30, "WONK" 0; }
+  body { font-family: "Inter", "Noto Sans CJK HK", sans-serif; font-size: 24px; line-height: 1.25;
+         -webkit-font-smoothing: antialiased; font-feature-settings: "tnum" 1; }
 
   .page { position: absolute; inset: 48px; display: flex; flex-direction: column; }
 
-  /* masthead */
-  header { display: flex; align-items: flex-end; justify-content: space-between;
-           padding-bottom: 20px; border-bottom: 5px solid var(--rule); }
-  .title { font-family: "Fraunces"; font-style: italic; font-weight: 420; font-size: 104px;
-           line-height: .9; letter-spacing: -1px; font-variation-settings: "SOFT" 100, "WONK" 1; }
-  .dateline { text-align: right; }
-  .dateline .dow { font-size: 26px; font-weight: 600; letter-spacing: 5px; text-transform: uppercase; }
-  .dateline .day { font-family: "Fraunces"; font-weight: 700; font-size: 74px; line-height: 1; letter-spacing: -1px; }
-  .subrule { border-bottom: 1.5px solid var(--rule); margin-top: 6px; }
+  /* header: 180 px — title left, date + clock right */
+  header { display: flex; justify-content: space-between; align-items: flex-start;
+           height: 180px; border-bottom: 5px solid var(--rule); }
+  .title { font-family: "Fraunces"; font-style: italic; font-weight: 420; font-size: 84px;
+           line-height: 1; margin-top: 60px; letter-spacing: -1px; }
+  .title .sad { display: inline-block; vertical-align: -6px; margin-left: 18px; }
+  .right { text-align: right; }
+  .date { font-size: 24px; letter-spacing: 4px; text-transform: uppercase; font-weight: 600; margin-bottom: 4px; }
+  .date b { font-family: "Fraunces"; font-weight: 700; font-size: 28px; letter-spacing: 0; text-transform: none; }
+  #clock { width: 600px; height: 150px; font-family: "Fraunces"; font-weight: 700; font-size: 150px;
+           line-height: 150px; text-align: right; font-variant-numeric: tabular-nums; letter-spacing: -6px; }
 
-  main { flex: 1; display: grid; min-height: 0; }
-  .landscape main { grid-template-columns: 640px 1fr; grid-template-rows: minmax(0, 1fr); }
-  .portrait main { grid-template-rows: auto 1fr; }
+  /* main: three columns 580 / 560 / 592, 22 px gaps, 1.5 px rules between */
+  main { flex: 1; display: grid; grid-template-columns: 580px 560px 592px; column-gap: 22px;
+         min-height: 0; padding-top: 24px; }
+  .col { border-right: 1.5px solid var(--rule); padding: 0 22px 0 0; display: flex;
+         flex-direction: column; min-height: 0; overflow: hidden; }
+  .col:nth-child(2) { padding-left: 22px; }
+  .col:last-child { border-right: 0; padding: 0 0 0 22px; }
+  .kicker { font-size: 20px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase;
+            color: var(--soft); padding-bottom: 4px; margin-bottom: 6px; border-bottom: 1.5px solid var(--rule); }
 
-  /* weather column */
-  .wx { padding: 34px 44px 0 0; border-right: 1.5px solid var(--rule); display: flex; flex-direction: column; }
-  .portrait .wx { border-right: 0; border-bottom: 1.5px solid var(--rule); padding: 34px 0 30px; }
-  .now { display: flex; align-items: center; gap: 22px; }
-  .now .temp { font-family: "Fraunces"; font-weight: 640; font-size: 196px; line-height: .82; letter-spacing: -6px; }
-  .now .temp sup { font-size: 90px; vertical-align: top; position: relative; top: 8px; letter-spacing: 0; }
-  /* the C or F after the degree sign, raised so its top lines up with the sign */
-  .now .temp sup .unit { font-size: 62px; margin-left: 3px; position: relative; top: -20px; }
-  .cond { font-family: "Fraunces"; font-style: italic; font-size: 42px; margin-top: 14px; }
-  .feels { color: var(--soft); font-size: 26px; margin-top: 4px; }
-  .hilo { display: flex; gap: 36px; margin-top: 26px; font-family: "Fraunces"; font-size: 54px; font-weight: 600; }
-  .hilo span small { font-family: "Inter"; font-size: 24px; font-weight: 600; letter-spacing: 3px; color: var(--soft); margin-right: 10px; }
+  /* column 1 — weather */
+  .now { display: flex; align-items: center; gap: 20px; height: 190px; }
+  .temp { font-family: "Fraunces"; font-weight: 640; font-size: 190px; line-height: .82; letter-spacing: -8px; }
+  .temp sup { font-size: 76px; vertical-align: top; position: relative; top: 10px; letter-spacing: 0; }
+  .temp sup .unit { font-size: 62px; margin-left: 3px; position: relative; top: -20px; }
+  .feels, .aqi { font-size: 25px; color: var(--soft); margin-top: 6px; }
+  .aqi b { color: var(--ink); font-weight: 700; }
+  .hours { display: grid; grid-template-columns: repeat(10, 1fr); margin-top: 18px; text-align: center; }
+  .hour .t { font-size: 19px; color: var(--faint); font-weight: 600; }
+  .hour .i { height: 40px; line-height: 40px; }
+  .hour .d { font-size: 23px; font-weight: 640; }
+  .days { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-top: 16px; }
+  .day { border: 1.5px solid var(--ink); border-radius: 10px; padding: 8px 10px; text-align: center; }
+  .day .n { font-size: 19px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; }
+  .day .i { font-size: 30px; line-height: 40px; }
+  .day .hl { font-size: 21px; font-weight: 600; }
+  .day .hl span { color: var(--faint); font-weight: 500; }
 
-  .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 24px; margin-top: 28px; padding-top: 24px; border-top: 1.5px solid var(--rule); }
-  .fact .k { font-size: 20px; font-weight: 600; letter-spacing: 3px; text-transform: uppercase; color: var(--soft); }
-  .fact .v { font-size: 34px; font-weight: 560; }
-  .aqi .v b { display: inline-block; min-width: 64px; padding: 0 10px; margin-right: 10px; border-radius: 8px;
-              background: #000; color: #fff; text-align: center; font-weight: 700; }
+  /* daily comic, pinned to the bottom of the weather column */
+  .comic { margin-top: auto; }
+  .comic .box { height: 300px; border: 1.5px solid var(--ink); border-radius: 10px;
+                display: flex; align-items: center; justify-content: center; flex-direction: column;
+                color: var(--soft); gap: 12px; overflow: hidden; }
+  .comic .box img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .comic .box b { font-family: "Fraunces"; font-style: italic; font-weight: 500; font-size: 30px; color: var(--ink); }
+  .comic .cap { font-size: 20px; color: var(--faint); margin-top: 8px; white-space: nowrap;
+                overflow: hidden; text-overflow: ellipsis; }
 
-  .hours { display: flex; justify-content: space-between; margin-top: 30px; padding-top: 22px; border-top: 1.5px solid var(--rule); }
-  .hour, .day { text-align: center; }
-  .hour .t { font-size: 21px; color: var(--soft); font-weight: 600; }
-  .hour .d { font-size: 27px; font-weight: 640; }
-  .days { display: flex; justify-content: space-between; margin-top: auto; padding: 22px 0 0; border-top: 1.5px solid var(--rule); }
-  .day .n { font-size: 24px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; }
-  .day .r { font-size: 25px; color: var(--soft); }
-  .day .r b { color: #000; font-weight: 640; }
-  .portrait .wxgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
-  .portrait .days { margin-top: 28px; }
-
-  /* agenda column */
-  .agenda { padding: 34px 0 0 48px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-  .portrait .agenda { padding: 30px 0 0; }
-  section { margin-bottom: 30px; }
-  h2 { font-family: "Fraunces"; font-weight: 640; font-size: 40px; letter-spacing: .5px; line-height: 1.1;
-       display: flex; align-items: baseline; gap: 16px; margin-bottom: 10px; }
-  h2::after { content: ""; flex: 1; border-bottom: 1.5px solid var(--rule); transform: translateY(-8px); }
-  .ev { display: grid; grid-template-columns: 150px 1fr; gap: 14px; padding: 3px 0; font-size: 25px; line-height: 1.25; }
-  .ev .when { color: var(--soft); font-weight: 600; font-size: 20px; padding-top: 3px; white-space: nowrap; }
+  /* column 2 — month view + today's/tomorrow's list */
+  .month .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+  .month .head .name { font-family: "Fraunces"; font-weight: 700; font-size: 40px; line-height: 1; }
+  .month .head .yr { font-size: 24px; color: var(--faint); font-weight: 600; letter-spacing: 2px; }
+  .grid { display: grid; grid-template-columns: repeat(7, 1fr); }
+  .grid .wd { font-size: 18px; font-weight: 700; letter-spacing: 2px; text-align: center;
+              color: var(--soft); padding-bottom: 6px; border-bottom: 1.5px solid var(--rule); }
+  .cell { height: 90px; border-bottom: 1px solid #c8c8c8; border-right: 1px solid #c8c8c8;
+          padding: 6px 8px; position: relative; }
+  .cell:nth-child(7n) { border-right: 0; }
+  .cell .dn { font-size: 22px; font-weight: 600; text-align: right; }
+  .cell .dots { position: absolute; left: 8px; bottom: 8px; font-size: 14px; letter-spacing: 3px; }
+  .cell.out { color: #b0b0b0; }
+  .cell.hol .dn { color: var(--soft); font-style: italic; }
+  .cell.today { background: #000; color: #fff; }
+  .cell.today .dn { color: #fff; font-weight: 700; }
+  h2 { font-size: 22px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase;
+       padding-bottom: 4px; margin: 18px 0 4px; border-bottom: 1.5px solid var(--rule); }
+  .ev { display: grid; grid-template-columns: 88px 1fr; column-gap: 10px; padding: 7px 0;
+        font-size: 26px; line-height: 1.2; }
+  .ev .when { color: var(--soft); font-weight: 600; font-size: 21px; padding-top: 4px; white-space: nowrap; }
   .ev .what { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .ev .day { font-weight: 700; color: #000; }
-  .calnote { font-family: "Fraunces"; font-style: italic; font-size: 26px; color: var(--soft); }
-  .empty { font-family: "Fraunces"; font-style: italic; font-size: 34px; color: var(--soft); }
-  ul.notes { list-style: none; }
-  ul.notes li { font-size: 32px; padding: 4px 0 4px 34px; position: relative; }
-  ul.notes li::before { content: ""; position: absolute; left: 4px; top: 19px; width: 12px; height: 12px; background: #000; transform: rotate(45deg); }
+  .calnote { font-size: 24px; color: var(--soft); padding: 7px 0; }
+  .tmr { margin-top: auto; font-size: 22px; color: var(--soft); padding-top: 8px; border-top: 1.5px solid var(--rule); }
+  .tmr b { color: var(--ink); }
 
-  .quote { margin-top: auto; padding-top: 22px; border-top: 1.5px solid var(--rule); }
-  .quote p { font-family: "Fraunces"; font-style: italic; font-size: 36px; line-height: 1.3; }
-  .quote cite { display: block; font-style: normal; font-size: 24px; font-weight: 600; letter-spacing: 3px; text-transform: uppercase; margin-top: 10px; color: var(--soft); }
+  /* column 3 — news, past 3 h */
+  .feed { margin-bottom: 6px; }
+  .hl { font-size: 23px; line-height: 27px; height: 27px; white-space: nowrap; overflow: hidden;
+        text-overflow: ellipsis; }
+  .hl.none { color: var(--soft); font-style: italic; }
 
-  footer { display: flex; justify-content: space-between; font-size: 22px; color: var(--soft); font-weight: 500;
-           padding-top: 14px; margin-top: 18px; border-top: 5px solid var(--rule); }
-  footer .warn { color: #000; font-weight: 700; }
-  /* sports: a slim two-line strip */
-  .match { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 20px;
-           border: 2px solid #000; border-radius: 10px; padding: 10px 20px; margin-bottom: 24px; }
-  .m-main { font-family: "Fraunces"; font-size: 34px; font-weight: 640; line-height: 1.15; }
-  .m-main .vs { font-style: italic; font-weight: 400; font-size: 26px; color: var(--soft); margin: 0 6px; }
-  .m-when { font-size: 22px; font-weight: 560; color: var(--soft); }
-  .m-when b { color: #000; font-weight: 700; }
-  .m-when .soon { display: inline-block; background: #000; color: #fff; border-radius: 5px; padding: 0 8px; margin-left: 8px; font-size: 18px; font-weight: 700; }
-  .m-side { text-align: right; font-size: 21px; color: var(--soft); line-height: 1.45; }
-  .m-side b { color: #000; font-weight: 700; }
-
-  /* tasks: compact, one column per list */
-  .lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 0 36px; }
-  .lists h3 { font-size: 20px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase; padding-bottom: 6px;
-              margin-bottom: 4px; border-bottom: 1.5px solid #000; }
-  .task { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: baseline; padding: 3px 0; font-size: 23px; line-height: 1.25; }
-  .task .box { width: 16px; height: 16px; border: 2px solid #000; border-radius: 3px; transform: translateY(1px); }
-  .task.high .box { background: #000; }
-  .task .what { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .task .when { font-size: 18px; font-weight: 600; color: var(--soft); white-space: nowrap; }
-  .task .when.over { color: #000; font-weight: 800; }
-  .more { font-size: 18px; color: var(--soft); padding: 2px 0 0 32px; }
-  .none { font-size: 21px; font-style: italic; color: var(--soft); padding-top: 4px; }
-  .aqi .src { font-size: 20px; color: var(--soft); font-weight: 500; margin-left: 8px; }
-  /* compact weather extras */
-  .wx { overflow: hidden; min-height: 0; }
-  .airline { display: flex; align-items: center; gap: 14px; margin-top: 26px; padding-top: 20px; border-top: 1.5px solid var(--rule); font-size: 30px; font-weight: 560; }
-  .airline .k { font-size: 20px; font-weight: 600; letter-spacing: 3px; text-transform: uppercase; color: var(--soft); }
-  .airline b { display: inline-block; min-width: 64px; padding: 0 10px; border-radius: 8px; background: #000; color: #fff; text-align: center; font-weight: 700; }
-  .airline .src { font-size: 20px; color: var(--soft); font-weight: 500; }
-  .wx .days { margin-top: 24px; padding-top: 18px; }
-  .kicker { font-size: 20px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase; color: var(--soft); }
-  .kicker b { color: #000; letter-spacing: 0; text-transform: none; font-family: "Fraunces"; font-style: italic; font-size: 26px; font-weight: 600; margin-left: 6px; }
-
-  /* xkcd */
-  .xkcd { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 24px 0 0; padding-top: 18px; border-top: 1.5px solid var(--rule); }
-  .agenda .xkcd { margin-top: 6px; }
-  .xk-img { flex: 1; min-height: 0; margin: 10px 0 6px; }
-  .xk-img img { width: 100%; height: 100%; object-fit: contain; }
-  .xkcd .alt { font-family: "Fraunces"; font-style: italic; font-size: 20px; line-height: 1.3; color: var(--soft);
-               display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-
-  /* on this day */
-  .otd { margin-top: 24px; padding-top: 18px; border-top: 1.5px solid var(--rule); }
-  .otd .item { display: grid; grid-template-columns: 74px 1fr; gap: 12px; margin-top: 10px; font-size: 22px; line-height: 1.3; }
-  .otd .yr { font-family: "Fraunces"; font-weight: 700; font-size: 26px; line-height: 1.1; }
-  .otd .tx { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-
-  /* headlines */
-  .feeds { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 0 36px; }
-  .feeds h3 { font-size: 20px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase; padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1.5px solid #000; }
-  .hl { font-size: 23px; line-height: 1.28; padding: 7px 0; border-bottom: 1px solid #bbb; }
-  .hl span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .hl:last-child { border-bottom: 0; }
-
-  /* tomorrow weather card (night) */
-  .tmrw { display: flex; align-items: center; gap: 22px; margin-top: 24px; padding-top: 18px; border-top: 1.5px solid var(--rule); }
-  .tmrw .big { font-family: "Fraunces"; font-size: 54px; font-weight: 640; line-height: 1; }
-  .tmrw .big span { color: var(--soft); font-weight: 400; font-size: 40px; }
-  .tmrw .txt { font-size: 24px; color: var(--soft); margin-top: 4px; }
-  .wx .quote p { font-size: 30px; }
+  /* footer: 56 px */
+  footer { display: flex; justify-content: space-between; font-size: 22px; color: var(--soft);
+           font-weight: 500; padding-top: 12px; margin-top: 16px; border-top: 5px solid var(--rule);
+           height: 56px; }
+  footer .warn { color: var(--ink); font-weight: 700; }
 
   /* low battery */
-  .plea { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 26px; }
+  .plea { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+          text-align: center; gap: 26px; }
   .plea .pct { font-family: "Fraunces"; font-weight: 700; font-size: 150px; line-height: .9; }
   .plea p { font-family: "Fraunces"; font-style: italic; font-size: 44px; line-height: 1.25; max-width: 900px; }
   .plea small { font-size: 26px; color: var(--soft); }
-  .title .sad { display: inline-block; vertical-align: -6px; margin-left: 18px; }
-  /* today at a glance (day screen) */
-  .glance { flex: 1; margin-top: 24px; padding-top: 18px; border-top: 1.5px solid var(--rule); display: flex; flex-direction: column; gap: 12px; }
-  .glance .next { font-size: 26px; line-height: 1.3; }
-  .glance .next b { font-family: "Fraunces"; font-weight: 640; font-size: 32px; }
-  .glance .next span { display: block; font-size: 22px; color: var(--soft); font-weight: 600; }
-  .glance .next i { font-family: "Fraunces"; color: var(--soft); }
-  .glance .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-  .glance .stats div { border: 2px solid #000; border-radius: 10px; padding: 6px 12px; font-size: 18px; font-weight: 600; color: var(--soft); line-height: 1.2; }
-  .glance .stats b { display: block; font-family: "Fraunces"; font-size: 40px; font-weight: 700; color: #000; line-height: 1; }
-  .glance .bl { display: flex; justify-content: space-between; font-size: 19px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; }
-  .glance .bl span + span { color: var(--soft); letter-spacing: 0; text-transform: none; font-weight: 500; }
-  .glance .track { height: 18px; border: 2px solid #000; border-radius: 9px; margin-top: 5px; overflow: hidden; }
-  .glance .fill { height: 100%; background: #000; }
-
-  /* headlines in the left column (morning) */
-  .lhl { margin-top: 22px; padding-top: 16px; border-top: 1.5px solid var(--rule); }
-  .lhl .feed + .feed { margin-top: 14px; }
-  .lhl .hl { font-size: 22px; padding: 5px 0; }
-  .lhl .hl span { -webkit-line-clamp: 1; }
 </style>
 </head>
 <body class="{{ orientation }} screen-{{ screen }}">
-{%- macro taskrow(t) -%}
-<div class="task{{ ' high' if t.high }}"><div class="box"></div><div class="what">{{ t.title }}</div><div class="when{{ ' over' if t.when == 'Overdue' }}">{{ t.when }}{% if t.list is defined and screen != 'day' %} · {{ t.list }}{% endif %}</div></div>
-{%- endmacro -%}
-{%- macro sadface(size) -%}
-<svg class="sad" width="{{ size }}" height="{{ size }}" viewBox="0 0 64 64" fill="none" stroke="#000" stroke-width="4" stroke-linecap="round"><circle cx="32" cy="32" r="27"/><circle cx="23" cy="26" r="3" fill="#000" stroke="none"/><circle cx="41" cy="26" r="3" fill="#000" stroke="none"/><path d="M21 46c6-7 16-7 22 0"/></svg>
-{%- endmacro -%}
-{%- macro match(t) -%}
-{% set n = t.next %}
-<section class="match">
-  <div>
-    <div class="m-main">{{ t.name }}<span class="vs">{{ 'vs' if n.home else 'at' }}</span>{{ n.opponent }}</div>
-    <div class="m-when"><b>{{ n.day }}, {{ n.time }}</b> · {{ n.competition }}{% if n.days_away == 0 %}<span class="soon">TODAY</span>{% elif n.days_away == 1 %}<span class="soon">TOMORROW</span>{% endif %}</div>
-  </div>
-  <div class="m-side">
-    {% if t.table and t.table.rank %}<div><b>#{{ t.table.rank }}</b>{% if t.table.points %} · {{ t.table.points }} pts{% elif t.table.record %} · {{ t.table.record }}{% endif %}</div>{% endif %}
-    {% if t.last %}<div>Last <b>{{ t.last.result }} {{ t.last.score }}</b> {{ 'v' if t.last.home else '@' }} {{ t.last.opponent }}</div>{% endif %}
-  </div>
-</section>
-{%- endmacro -%}
-{%- macro xkcdbox(x) -%}
-<section class="xkcd">
-  <div class="kicker">xkcd #{{ x.num }}<b>{{ x.title }}</b></div>
-  <div class="xk-img"><img src="{{ x.src }}" alt=""></div>
-  <p class="alt">{{ x.alt }}</p>
-</section>
-{%- endmacro -%}
-{%- macro quotebox() -%}
-{% if quote %}<div class="quote"><p>“{{ quote.text }}”</p>{% if quote.author %}<cite>{{ quote.author }}</cite>{% endif %}</div>{% endif %}
-{%- endmacro -%}
 <div class="page">
   <header>
     <div class="title">{{ masthead }}{% if sad %}{{ sadface(92) }}{% endif %}</div>
-    <div class="dateline">
-      <div class="dow">{{ now.strftime('%A') }}</div>
-      <div class="day">{{ now.strftime('%B') }} {{ now.day }}</div>
+    <div class="right">
+      <div class="date">{{ now.strftime('%A') }} · <b>{{ now.strftime('%B') }} {{ now.day }}</b></div>
+      <div id="clock">{{ now.strftime('%H:%M') }}</div>
     </div>
   </header>
-  <div class="subrule"></div>
 
   <main>
-    <div class="wx">
-    {% if weather %}
-      {% set w = weather %}
-      <div class="now">{{ icon(w.icon, 150) }}<div class="temp">{{ w.temp }}<sup>°<span class="unit">{{ w.unit }}</span></sup></div></div>
-      <div class="cond">{{ w.text }}</div>
-      <div class="feels">Feels like {{ w.feels }}° · {{ w.today.text }} today{% if w.today.rain %}, {{ w.today.rain }}% rain{% endif %}</div>
-      <div class="hilo"><span><small>HIGH</small>{{ w.today.high }}°</span><span><small>LOW</small>{{ w.today.low }}°</span></div>
-      {% if aqi %}<div class="airline"><span class="k">AQI</span><b>{{ aqi.value }}</b>{{ aqi.label }}{% if aqi.source %}<span class="src">({{ aqi.source }})</span>{% endif %}</div>{% endif %}
-      {% if screen == 'night' %}
-        {% set t = w.days[0] %}
-        <div class="tmrw">{{ icon(t.icon, 96) }}<div><div class="kicker">Tomorrow</div><div class="big">{{ t.high }}°<span> / {{ t.low }}°</span></div><div class="txt">{{ t.text }}{% if t.rain %}, {{ t.rain }}% rain{% endif %}</div></div></div>
-      <div class="days">
-        {% for d in w.days[1:] %}
-        <div class="day"><div class="n">{{ d.name }}</div>{{ icon(d.icon, 64) }}<div class="r"><b>{{ d.high }}°</b> / {{ d.low }}°</div></div>
-        {% endfor %}
-      </div>
-      {% else %}
-      <div class="days">
-        {% for d in w.days %}
-        <div class="day"><div class="n">{{ d.name }}</div>{{ icon(d.icon, 64) }}<div class="r"><b>{{ d.high }}°</b> / {{ d.low }}°</div></div>
-        {% endfor %}
-      </div>
-      {% endif %}
-    {% else %}
-      <p class="empty">Weather is unavailable right now.</p>
-    {% endif %}
-    {% if screen == 'day' and glance %}{% set g = glance %}
-      <section class="glance">
-        <div class="kicker">Today at a glance</div>
-        <div class="next">{% if g.next %}Next: <b>{{ g.next.title }}</b><span>{{ g.next.time }} · in {{ g.next.in }}</span>{% else %}<i>No more meetings today.</i>{% endif %}</div>
-        <div class="stats">
-          <div><b>{{ g.meetings_left }}</b>meeting{{ '' if g.meetings_left == 1 else 's' }} left</div>
-          <div><b>{{ g.due_today }}</b>due today</div>
-          <div><b>{{ g.overdue }}</b>overdue</div>
-        </div>
-        {% for bar in g.bars %}
-        <div class="bar"><div class="bl"><span>{{ bar.label }}</span><span>{{ bar.note }}</span></div><div class="track"><div class="fill" style="width: {{ bar.pct }}%"></div></div></div>
-        {% endfor %}
-      </section>
-    {% endif %}
-    {% if screen == 'morning' and headlines %}
-      <div class="lhl">
-      {% for f in headlines %}<div class="feed"><div class="kicker">{{ f.name }}</div>{% for h in f["items"] %}<div class="hl"><span>{{ h.title }}</span></div>{% endfor %}</div>{% endfor %}
-      </div>
-    {% endif %}
-    {% if screen == 'night' and onthisday %}
-      <div class="otd"><div class="kicker">On this day</div>
-        {% for e in onthisday %}<div class="item"><div class="yr">{{ e.year }}</div><div class="tx">{{ e.text }}</div></div>{% endfor %}
-      </div>
-    {% endif %}
-    </div>
-
-    <div class="agenda">
-    {% if screen == 'lowbattery' %}
+  {% if screen == 'lowbattery' %}
+    <div class="col" style="grid-column: 1 / -1; border-right: 0; padding: 0;">
       <div class="plea">
         <svg width="300" height="150" viewBox="0 0 120 60" fill="none" stroke="#000" stroke-width="4" stroke-linejoin="round"><rect x="4" y="6" width="100" height="48" rx="8"/><rect x="106" y="22" width="10" height="16" rx="3" fill="#000"/><rect x="11" y="13" width="{{ [((battery.level if battery else 5) / 100 * 86)|round, 4]|max }}" height="34" rx="3" fill="#000" stroke="none"/><circle cx="45" cy="27" r="2.5" fill="#000"/><circle cx="67" cy="27" r="2.5" fill="#000"/><path d="M44 42c5-5 19-5 24 0" stroke-width="3.5" stroke-linecap="round"/></svg>
         <div class="pct">{{ battery.level if battery else '?' }}%</div>
         <p>Running on fumes. Plug me in and I'll be back with the news.</p>
         <small>The full dashboard returns once I'm charging.</small>
       </div>
-
-    {% elif screen == 'morning' %}
-      {% for t in sports if t.next and t.next.days_away <= 1 %}{{ match(t) }}{% endfor %}
-      <section>
-        <h2>Today</h2>
-        {% for e in (calendar.today if calendar else [])[:5] %}
-          <div class="ev"><div class="when">{{ e.time }}</div><div class="what">{{ e.title }}</div></div>
-        {% else %}<p class="calnote">No meetings today. Clear runway.</p>{% endfor %}
-      </section>
-      {% if tasks %}
-      <section>
-        <h2>Due today</h2>
-        <div class="list" data-total="{{ due_today|length }}">
-        {% for t in due_today[:6] %}{{ taskrow(t) }}{% else %}<p class="calnote">Nothing due today.</p>{% endfor %}
-        <div class="more">{% if due_today|length > 6 %}+ {{ due_today|length - 6 }} more{% endif %}</div>
-        </div>
-      </section>
-      {% endif %}
-      {% if xkcd %}{{ xkcdbox(xkcd) }}{% else %}{{ quotebox() }}{% endif %}
-
-    {% elif screen == 'night' %}
-      {% for t in sports if t.next and t.next.days_away <= 1 %}{{ match(t) }}{% endfor %}
-      {% set tm = calendar.upcoming[0] if calendar else None %}
-      <section>
-        <h2>Tomorrow</h2>
-        {% for e in (tm.events if tm else [])[:5] %}
-          <div class="ev"><div class="when">{{ e.time }}</div><div class="what">{{ e.title }}</div></div>
-        {% else %}<p class="calnote">Nothing on the calendar tomorrow.</p>{% endfor %}
-      </section>
-      {% if tasks %}
-      <section>
-        <h2>Due by tomorrow</h2>
-        <div class="list" data-total="{{ due_tomorrow|length }}">
-        {% for t in due_tomorrow[:5] %}{{ taskrow(t) }}{% else %}<p class="calnote">Nothing due. Sleep well.</p>{% endfor %}
-        <div class="more">{% if due_tomorrow|length > 5 %}+ {{ due_tomorrow|length - 5 }} more{% endif %}</div>
-        </div>
-      </section>
-      {% endif %}
-      {% if xkcd %}{{ xkcdbox(xkcd) }}{% endif %}
-
-    {% else %}
-      {% for t in sports if t.next %}{{ match(t) }}{% endfor %}
-      {% if calendar %}
-      {% set later = calendar.upcoming | selectattr("events") | list %}
-      <section>
-        <h2>Calendar</h2>
-        {% for e in calendar.today[:4] %}
-          <div class="ev"><div class="when"><span class="day">Today</span> {{ '' if e.all_day else e.time }}</div><div class="what">{{ e.title }}</div></div>
-        {% endfor %}
-        {% for d in later %}{% for e in d.events[:2] %}
-          <div class="ev"><div class="when"><span class="day">{{ d.date.strftime('%a') if d.label != 'Tomorrow' else 'Tmrw' }}</span> {{ '' if e.all_day else e.time }}</div><div class="what">{{ e.title }}</div></div>
-        {% endfor %}{% endfor %}
-        {% if not calendar.today and not later %}<p class="calnote">Nothing on the calendar through {{ calendar.upcoming[-1].date.strftime('%A') }}.</p>
-        {% elif not calendar.today %}<p class="calnote">Nothing today.</p>{% endif %}
-      </section>
-      {% endif %}
-      {% if tasks %}
-      {% set maxn = cfg.ticktick.max_items %}
-      <section>
-        <h2>To do</h2>
-        <div class="lists">
-        {% for g in tasks.groups %}
-          <div class="list" data-total="{{ g['items']|length }}">
-            <h3>{{ g.name }}</h3>
-            {% for t in g["items"][:maxn] %}{{ taskrow(t) }}{% else %}<div class="none">All clear</div>{% endfor %}
-            <div class="more">{% if g["items"]|length > maxn %}+ {{ g["items"]|length - maxn }} more{% endif %}</div>
-          </div>
-        {% endfor %}
-        </div>
-      </section>
-      {% endif %}
-      {% if notes %}
-      <section>
-        <h2>{{ notes_title }}</h2>
-        <ul class="notes">{% for n in notes[:8] %}<li>{{ n }}</li>{% endfor %}</ul>
-      </section>
-      {% endif %}
-      {% if not calendar and not notes and not tasks and not sports %}
-      <section>
-        <h2>Today</h2>
-        <p class="empty">Add a calendar link or a notes.md file to fill this space.</p>
-      </section>
-      {% endif %}
-      {{ quotebox() }}
-    {% endif %}
     </div>
+  {% else %}
+    {#- column 1: weather + daily comic -#}
+    <div class="col wx">
+    {% if weather %}
+      {% set w = weather %}
+      <div class="now">{{ icon(w.icon, 140) }}<div class="temp">{{ w.temp }}<sup>°<span class="unit">{{ w.unit }}</span></sup></div></div>
+      <div class="feels">Feels like {{ w.feels }}° · {{ w.today.text }}{% if w.today.rain %}, {{ w.today.rain }}% rain{% endif %}</div>
+      {% if aqi %}<div class="aqi">AQI <b>{{ aqi.value }}</b> {{ aqi.label }}{% if aqi.source %} ({{ aqi.source }}){% endif %}</div>{% endif %}
+      <div class="hours">
+        {% for h in w.hourly[:10] %}
+        <div class="hour"><div class="t">{{ h.label }}</div><div class="i">{{ icon(h.icon, 32) }}</div><div class="d">{{ h.temp }}°</div></div>
+        {% endfor %}
+      </div>
+      <div class="days">
+        {% for d in w.days[:5] %}
+        <div class="day"><div class="n">{{ d.name }}</div><div class="i">{{ icon(d.icon, 30) }}</div><div class="hl">{{ d.high }}° <span>/ {{ d.low }}°</span></div></div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="calnote">Weather is unavailable right now.</p>
+    {% endif %}
+    <div class="comic" id="comic">
+      <div class="kicker">Daily laugh · changes 08:30</div>
+      <div class="box">
+        {% if comic %}
+          <img src="{{ comic.image }}" alt="">
+        {% else %}
+          <svg width="110" height="110" viewBox="0 0 100 100" fill="none" stroke="#000" stroke-width="4"><circle cx="50" cy="50" r="42"/><circle cx="35" cy="40" r="4" fill="#000" stroke="none"/><circle cx="65" cy="40" r="4" fill="#000" stroke="none"/><path d="M28 58c6 12 38 12 44 0" stroke-linecap="round"/></svg>
+          <div><b>No comic today</b></div>
+        {% endif %}
+      </div>
+      {% if comic %}<div class="cap">{{ comic.source }} · “{{ comic.title }}”</div>{% endif %}
+    </div>
+    </div>
+
+    {#- column 2: month view + today's/tomorrow's list -#}
+    <div class="col cal">
+      <div class="month" id="month">
+        <div class="head"><div class="name">{{ month.name }} {{ month.year }}</div><div class="yr">WEEK {{ month.week }}</div></div>
+        <div class="grid">
+          <div class="wd">SUN</div><div class="wd">MON</div><div class="wd">TUE</div><div class="wd">WED</div><div class="wd">THU</div><div class="wd">FRI</div><div class="wd">SAT</div>
+          {% for week in month.weeks %}{% for c in week %}
+          <div class="cell{{ ' out' if not c.in_month }}{{ ' hol' if c.holiday }}{{ ' today' if c.today }}"><div class="dn">{{ c.day }}</div>{% if c.events %}<div class="dots">{{ '●' * [c.events, 4]|min }}</div>{% endif %}</div>
+          {% endfor %}{% endfor %}
+        </div>
+      </div>
+      <h2 id="list-head">{{ 'Tomorrow' if list_day == 'tomorrow' else 'Today' }} · {{ now.strftime('%a') }} {{ now.day }}</h2>
+      {% if calendar is none %}
+        <p class="calnote">No calendar configured</p>
+      {% elif list_events %}
+        {% for e in list_events %}
+        <div class="ev"><div class="when">{{ '' if e.all_day else e.time }}</div><div class="what">{{ e.title }}</div></div>
+        {% endfor %}
+      {% else %}
+        <p class="calnote">Nothing scheduled</p>
+      {% endif %}
+      {% if other_line %}
+      <div class="tmr">{{ 'Today' if list_day == 'tomorrow' else 'Tomorrow' }}: {% for e in other_line %}<b>{{ e.time }}</b> {{ e.title }}{{ ' · ' if not loop.last }}{% endfor %}</div>
+      {% endif %}
+    </div>
+
+    {#- column 3: news, past 3 h -#}
+    <div class="col" id="news">
+      {% if headlines %}
+        {% for f in headlines %}
+        <div class="feed"><div class="kicker">{{ f.name }} · past 3 h</div>
+          {% if f["items"] %}
+            {% for h in f["items"][:10] %}<div class="hl">{{ h.title }}</div>{% endfor %}
+          {% else %}
+            <div class="hl none">Nothing in the past 3 h</div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      {% else %}
+        <div class="feed"><div class="hl none">Nothing in the past 3 h</div></div>
+      {% endif %}
+    </div>
+  {% endif %}
   </main>
 
   <footer>
-    <span>{{ cfg.location.name }}{% for p in problems %} · <span class="warn">{{ p }}</span>{% endfor %}</span>
-    <span>{% if battery %}{{ 'Charging' if battery.charging else 'Battery' }} {{ battery.level }}% · {% endif %}Updated {{ updated }} · refreshes every {{ cfg.schedule.minutes }} min</span>
+    <span>Updated {{ updated }}{% if battery %} · {{ 'Charging' if battery.charging else 'USB power' }}{% endif %}{% for p in problems %} · <span class="warn">{{ p }}</span>{% endfor %}</span>
+    <span>{% if battery %}Tablet {{ battery.level }} % · {% endif %}reMarkable 1</span>
   </footer>
 </div>
 <script>
-// Shrink to fit: drop the quote, then trim the longest list (tasks or headlines),
-// then On this day. Keeps every screen inside the panel whatever the data.
+// Trim to fit (docs/layout.md §6), in order, never shrinking below the spec sizes:
+// weather column: comic caption, then the AQI line, then the comic image (smiley only);
+// calendar column: the list from 4 to 2 rows, then the other-day line;
+// news column: drop rows from the bottom of the LAST feed first, then the previous feed.
 (async () => {
   await document.fonts.ready;
   await Promise.all([...document.images].map(i => i.decode().catch(() => {})));
   const over = el => el && el.scrollHeight > el.clientHeight + 1;
-  const agenda = document.querySelector('.agenda'), wx = document.querySelector('.wx');
-  if (over(agenda)) document.querySelector('.agenda .quote')?.remove();
-  let guard = 80;
-  while (over(agenda) && guard--) {
-    const groups = [...document.querySelectorAll('.agenda .list, .agenda .feed')];
-    const rows = g => g.querySelectorAll('.task, .hl');
-    const longest = groups.sort((a, b) => rows(b).length - rows(a).length)[0];
-    if (!longest || rows(longest).length <= 2) {
-      const x = document.querySelector('.agenda .xkcd .alt'); if (x) { x.remove(); continue; }
-      break;
-    }
-    const r = rows(longest); r[r.length - 1].remove();
-    const more = longest.querySelector('.more');
-    if (more) more.textContent = `+ ${longest.dataset.total - rows(longest).length} more`;
-  }
-  guard = 10;
-  guard = 40;
+  const wx = document.querySelector('.wx'), cal = document.querySelector('.cal'),
+        news = document.querySelector('#news');
+  let guard = 40;
   while (over(wx) && guard--) {
-    const feeds = [...wx.querySelectorAll('.feed')].sort((a, b) => b.querySelectorAll('.hl').length - a.querySelectorAll('.hl').length);
-    if (feeds[0] && feeds[0].querySelectorAll('.hl').length > 1) { const r = feeds[0].querySelectorAll('.hl'); r[r.length - 1].remove(); continue; }
-    const items = wx.querySelectorAll('.otd .item');
-    if (items.length > 1) items[items.length - 1].remove();
-    else { wx.querySelector('.xkcd .alt')?.remove(); wx.querySelector('.quote')?.remove(); break; }
+    const cap = wx.querySelector('.comic .cap');
+    if (cap) { cap.remove(); continue; }
+    const aqi = wx.querySelector('.aqi');
+    if (aqi) { aqi.remove(); continue; }
+    const img = wx.querySelector('.comic .box img');
+    if (img) { img.remove(); continue; }
+    break;
+  }
+  guard = 40;
+  while (over(cal) && guard--) {
+    const rows = cal.querySelectorAll('.ev');
+    if (rows.length > 2) { rows[rows.length - 1].remove(); continue; }
+    const tmr = cal.querySelector('.tmr');
+    if (tmr) { tmr.remove(); continue; }
+    break;
+  }
+  guard = 80;
+  while (over(news) && guard--) {
+    const feeds = [...news.querySelectorAll('.feed')].reverse();
+    let trimmed = false;
+    for (const f of feeds) {
+      const rows = f.querySelectorAll('.hl:not(.none)');
+      if (rows.length > 1) { rows[rows.length - 1].remove(); trimmed = true; break; }
+    }
+    if (!trimmed) break;
   }
   document.body.dataset.ready = '1';
 })();

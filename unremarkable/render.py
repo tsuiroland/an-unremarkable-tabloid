@@ -28,7 +28,10 @@ def html(ctx: dict[str, Any]) -> tuple[str, int, int]:
                       orientation="landscape" if landscape else "portrait"), w, h
 
 
-def screenshot(page_html: str, w: int, h: int) -> Image.Image:
+def screenshot(page_html: str, w: int, h: int, on_page=None) -> Image.Image:
+    """Render `page_html` at (w, h) and return the 8-bit grey shot. `on_page(page)`
+    runs after the page is ready (fonts + body[data-ready]) and before the shot —
+    measure() uses it to probe geometry in the same browser session."""
     from playwright.sync_api import Error, sync_playwright
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -48,9 +51,28 @@ def screenshot(page_html: str, w: int, h: int) -> Image.Image:
             page.goto(src.as_uri())
             page.evaluate("document.fonts.ready")
             page.wait_for_selector("body[data-ready]", timeout=10_000)
+            if on_page:
+                on_page(page)
             page.screenshot(path=str(png))
             browser.close()
         return Image.open(png).convert("L")
+
+
+def measure(page_html: str, w: int, h: int) -> dict[str, Any]:
+    """Geometry probe (Task 7): the #clock bounding box and each .col's
+    scrollHeight/clientHeight, measured in the same ready-state as screenshot()
+    (fonts loaded, body[data-ready] set). Returns {'clock': [x, y, w, h],
+    'cols': [[scroll, client], ...], 'html': page_html}."""
+    result: dict[str, Any] = {}
+
+    def probe(page) -> None:
+        box = page.locator("#clock").bounding_box()
+        result["clock"] = [box["x"], box["y"], box["width"], box["height"]] if box else None
+        result["cols"] = page.evaluate(
+            "() => [...document.querySelectorAll('.col')].map(c => [c.scrollHeight, c.clientHeight])")
+
+    screenshot(page_html, w, h, on_page=probe)
+    return {**result, "html": page_html}
 
 
 def to_panel(img: Image.Image, cfg: dict[str, Any]) -> Image.Image:
