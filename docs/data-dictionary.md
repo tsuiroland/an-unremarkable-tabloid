@@ -28,6 +28,8 @@ is tabloid as cloned. Types are Python-ish on the host side, C structs on the de
 | `schedule.minutes` | int | `30` | Refresh interval; must match the timer |
 | `tablet.host` | str | ours: `192.168.50.177` (Wi-Fi, router-reserved) | SSH target; USB `10.11.99.1` only for setup/maintenance |
 | `tablet.user` | str | `root` | |
+| `tablet.key` | str | ours: `~/.ssh/id_ed25519` (code default `~/.ssh/remarkable_dashboard`) | Host private key whose public half is enrolled on the tablet |
+| `tablet.awake_seconds` | int | `180` | Length of the wake window on battery; pushes must land inside it |
 | `tablet.remote_dir` | str | `/home/root/tabloid` | Only directory touched on the tablet |
 | `tablet.sleep` | bool | `true` | Run the sleep loop (battery mode) |
 | `battery.low` | int | `10` | Percent that triggers the "charge me" screen |

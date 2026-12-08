@@ -7,6 +7,7 @@ these tests never connect (no ssh, no tablet).
 from __future__ import annotations
 
 import argparse
+import pathlib
 import re
 from pathlib import Path
 
@@ -302,3 +303,15 @@ def test_hold_guard_before_deep_sleep():
     pre = text[:i]
     assert re.search(r'held \|\| fresh "\$DIR/busy" && continue', pre), \
         "the check before deep_sleep must be 'held || fresh busy'"
+
+def test_draw_failure_restarts_xochitl():
+    """The rM1 draw command stops xochitl itself, so it must also start it again
+    when the draw fails: otherwise a failed push leaves a frozen screen."""
+    t = FakeTablet(pathlib.Path("/tmp"))
+    t.is_active["tabloid-clock"] = "inactive"
+    t.show(b"\x89PNGpanel", {})
+    draw = next(c for c in t.commands if "tabloid-show" in c and "dashboard.png" in c and "test -x" not in c)
+    assert "systemctl stop xochitl" in draw, draw
+    assert "systemctl start xochitl" in draw, draw
+    assert "rc -ne 0" in draw and "was=1" in draw, draw
+    assert draw.index("systemctl stop xochitl") < draw.index("tabloid-show") < draw.index("systemctl start xochitl"), draw

@@ -272,9 +272,12 @@ class Tablet:
                 "if [ $rc -ne 0 ] && [ $was = 1 ]; then systemctl start xochitl; fi; exit $rc"
             ).strip()
         else:
+            # Same guard as the rM2 path: a failed draw must not leave a frozen
+            # screen with xochitl stopped.
             out = self.run(
-                "if systemctl is-active --quiet xochitl; then systemctl stop xochitl; sleep 2; fi; "
-                f"{draw}"
+                "was=0; if systemctl is-active --quiet xochitl; then was=1; systemctl stop xochitl; sleep 2; fi; "
+                f"{draw}; rc=$?; "
+                "if [ $rc -ne 0 ] && [ $was = 1 ]; then systemctl start xochitl; fi; exit $rc"
             ).strip()
         if self.sleep:
             self.start_sleeping()
