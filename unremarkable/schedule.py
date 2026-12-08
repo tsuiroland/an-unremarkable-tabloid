@@ -121,6 +121,9 @@ def install(base: Path, minutes: int) -> str:
         if probe.returncode == 0:
             unitdir = _unit_dir()
             unitdir.mkdir(parents=True, exist_ok=True)
+            # The service appends to BASE/logs/tabloid.log; systemd fails the
+            # whole unit with 209/STDOUT if that directory is missing.
+            (base / "logs").mkdir(parents=True, exist_ok=True)
             service, timer = unit_texts(base, sys.executable, minutes)
             (unitdir / f"{UNIT}.service").write_text(service, "utf-8")
             (unitdir / f"{UNIT}.timer").write_text(timer, "utf-8")

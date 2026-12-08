@@ -86,6 +86,10 @@ def test_install_writes_units_and_enables(tmp_path, monkeypatch):
     assert timer.exists(), f"timer unit missing in {unitdir}"
     assert "Description=tabloid refresh" in service.read_text("utf-8")
     assert "OnCalendar=*-*-* *:00/30:00" in timer.read_text("utf-8")
+    # `StandardOutput=append:BASE/logs/tabloid.log` fails the whole service with
+    # 209/STDOUT when the directory does not exist (seen on the real host), so
+    # install() must create it.
+    assert (tmp_path / "base" / "logs").is_dir(), "install() must create BASE/logs for the appended log"
 
     flat = fake.flat()
     assert "systemctl --user daemon-reload" in flat, flat
