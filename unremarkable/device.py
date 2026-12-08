@@ -63,6 +63,7 @@ def load_env(base: Path) -> dict[str, str]:
 
 
 SLEEP_UNIT = "tabloid-sleep"
+CLOCK_UNIT = "tabloid-clock"
 
 
 def local_offset() -> int:
@@ -204,7 +205,8 @@ class Tablet:
             "echo wifi_ip=$(ip -4 -o addr show wlan0 2>/dev/null | awk '{print $4}');"
             "echo free_home=$(df -h /home | awk 'NR==2{print $4}');"
             f"echo installed=$(test -x {self.remote_dir}/tabloid-show && echo yes || echo no);"
-            f"echo sleep_loop=$(systemctl is-active {SLEEP_UNIT})"
+            f"echo sleep_loop=$(systemctl is-active {SLEEP_UNIT});"
+            f"echo clock=$(systemctl is-active {CLOCK_UNIT})"
         )
         out = self.run(script, check=False)
         return dict(ln.split("=", 1) for ln in out.splitlines() if "=" in ln)
@@ -238,6 +240,8 @@ class Tablet:
         binary = resources.files("unremarkable").joinpath(f"bin/{show_binary(model)}").read_bytes()
         self.run(f"mkdir -p {shlex.quote(self.remote_dir)}")
         self.put(binary, posixpath.join(self.remote_dir, "tabloid-show"), mode="755")
+        clock = resources.files("unremarkable").joinpath("bin/tabloid-clock-armv7").read_bytes()
+        self.put(clock, posixpath.join(self.remote_dir, "tabloid-clock"), mode="755")
         return self.run(f"{shlex.quote(self.remote_dir)}/tabloid-show -info").strip()
 
     def busy(self, on: bool) -> None:
@@ -245,11 +249,13 @@ class Tablet:
         f = shlex.quote(posixpath.join(self.remote_dir, "busy"))
         self.run(f"mkdir -p {shlex.quote(self.remote_dir)} && touch {f}" if on else f"rm -f {f}", check=False)
 
-    def show(self, png: bytes) -> str:
+    def show(self, png: bytes, extra: dict[str, bytes] | None = None) -> str:
         d = shlex.quote(self.remote_dir)
         if self.run(f"test -x {d}/tabloid-show && echo yes", check=False).strip() != "yes":
             self.install()
         self.put(png, posixpath.join(self.remote_dir, "dashboard.png"))
+        for name, data in (extra or {}).items():  # clock.json, the glyph atlas, ...
+            self.put(data, posixpath.join(self.remote_dir, name))
         # Stop the normal UI so it doesn't paint over the dashboard, then draw.
         draw = f"{d}/tabloid-show {d}/dashboard.png"
         if is_rm2(self.model()):
@@ -265,11 +271,24 @@ class Tablet:
                 "if systemctl is-active --quiet xochitl; then systemctl stop xochitl; sleep 2; fi; "
                 f"{draw}"
             ).strip()
+        self.start_clock()  # the daemon decides by power state whether to tick
         if self.sleep:
             self.start_sleeping()
         else:
             self.stop_sleeping()
         return out
+
+    def start_clock(self) -> None:
+        """(Re)start the clock daemon as a transient unit: it disappears on reboot."""
+        if self.run(f"systemctl is-active {CLOCK_UNIT}", check=False).strip() == "active":
+            return
+        self.stop_clock()
+        d = shlex.quote(self.remote_dir)
+        self.run(f"systemd-run --unit={CLOCK_UNIT} --collect {d}/tabloid-clock -dir {d}")
+
+    def stop_clock(self) -> None:
+        self.run(f"systemctl stop {CLOCK_UNIT} 2>/dev/null; systemctl reset-failed {CLOCK_UNIT} 2>/dev/null; true",
+                 check=False)
 
     def start_sleeping(self) -> None:
         """(Re)start the sleep loop as a transient unit: it disappears on reboot."""
@@ -292,6 +311,7 @@ class Tablet:
                  check=False)
 
     def restore(self) -> None:
+        self.stop_clock()
         self.stop_sleeping()
         self.run("systemctl start xochitl")
 

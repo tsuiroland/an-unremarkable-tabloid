@@ -111,7 +111,13 @@ def cmd_push(a: argparse.Namespace, quiet_offline: bool = False) -> None:
             if getattr(a, "battery_pct", None) is not None:
                 battery = {"level": a.battery_pct, "charging": False}
             panel, _ = build(a.dir, battery=battery, at=getattr(a, "at", None))
-        t.show(panel.read_bytes())
+        out = a.dir / "out"
+        extra: dict[str, bytes] = {}
+        for name in ("clock.json", "clock-glyphs.png"):  # the clock daemon's inputs, if rendered
+            f = out / name
+            if f.exists():
+                extra[name] = f.read_bytes()
+        t.show(panel.read_bytes(), extra)
         log("dashboard updated on the tablet" + (" (sleeping until the next refresh)" if t.sleep else ""))
     except device.TabletError as e:
         if quiet_offline:

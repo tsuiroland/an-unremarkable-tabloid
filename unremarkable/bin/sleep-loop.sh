@@ -16,7 +16,7 @@
 # Files the computer may leave in DIR:
 #   offset  the computer's UTC offset in seconds, so windows follow local time
 #   busy    a push is in progress: don't sleep (ignored once 5 minutes old)
-#   hold    stay awake until it is removed (maintenance)
+#   hold    stay awake until removed or 10 minutes old (maintenance; the clock daemon re-touches it)
 #
 # Pressing the power button wakes it early; it then stays awake for MANUAL
 # seconds so the computer can reach it (e.g. `tabloid push` or `tablet restore`).
@@ -28,6 +28,7 @@ MANUAL=${3:-300}
 RTC=/sys/class/rtc/rtc0/wakealarm
 
 fresh() { [ -e "$1" ] && [ $(( $(date +%s) - $(stat -c %Y "$1") )) -lt 300 ]; }
+held() { [ -e "$DIR/hold" ] && [ $(( $(date +%s) - $(stat -c %Y "$DIR/hold") )) -lt 600 ]; }
 
 # Both forms return after waking. The reMarkable 2's Wi-Fi chip must be unbound
 # before suspend and bound again after, or it stays dead until a reboot. Its
@@ -43,7 +44,7 @@ while true; do
   now=$(date +%s)
   off=$(cat "$DIR/offset" 2>/dev/null || echo 0)
   into=$(( (now + off) % EVERY ))
-  if [ -e "$DIR/hold" ] || fresh "$DIR/busy"; then
+  if held || fresh "$DIR/busy"; then
     sleep 10; continue
   fi
   if [ "$into" -lt "$AWAKE" ]; then  # inside the awake window: wait it out
