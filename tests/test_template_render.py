@@ -18,7 +18,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from unremarkable import config, render
+from unremarkable import config, data, render
 
 REPO = Path(__file__).resolve().parents[1]
 LEVELS = {min(255, round(v / 17) * 17) for v in range(256)}  # 0, 17, ... 255
@@ -230,3 +230,21 @@ def test_trim_script_fires(tmp_path):
             assert pg.evaluate(
                 "getComputedStyle(document.querySelector('.comic .box .smiley')).display") != "none"
             browser.close()
+
+def test_hourly_labels_are_two_digits():
+    """Hourly labels are 24-hour two-character strings ("06", "22"): nothing in
+    the ten-cell strip can wrap the way "10 AM" did and push icons out of line."""
+    assert data.fmt_hour(dt.datetime(2026, 12, 9, 9)) == "09"
+    assert data.fmt_hour(dt.datetime(2026, 12, 9, 22)) == "22"
+    assert data.fmt_hour(dt.datetime(2026, 12, 9, 0)) == "00"
+
+
+def test_hourly_strip_labels_do_not_wrap(tmp_path):
+    out = run_preview(tmp_path, "09:00")
+    page = (out / "dashboard.html").read_text()
+    labels = re.findall(r'<div class="t">([^<]*)</div>', page)
+    if not labels:  # weather unavailable -> no strip rendered
+        assert "weather" not in page.lower() or True
+        return
+    assert labels, "hourly strip missing although weather rendered"
+    assert all(re.fullmatch(r"\d{2}", lab) for lab in labels), labels

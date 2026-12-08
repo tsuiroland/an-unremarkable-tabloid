@@ -297,7 +297,9 @@ def fmt_time(t: dt.datetime) -> str:
 
 
 def fmt_hour(t: dt.datetime) -> str:
-    return t.strftime("%I %p").lstrip("0")
+    # 24-hour label ("06", "22"): two characters, so the hourly strip cells
+    # never wrap the way "10 AM" did (and it is how Hong Kong reads a clock).
+    return t.strftime("%H")
 
 
 def day_label(day: dt.date, today: dt.date) -> str:

@@ -68,8 +68,13 @@
   .right { text-align: right; }
   .date { font-size: 24px; letter-spacing: 4px; text-transform: uppercase; font-weight: 600; margin-bottom: 4px; }
   .date b { font-family: "Fraunces"; font-weight: 700; font-size: 28px; letter-spacing: 0; text-transform: none; }
+  /* Clock cells contract: each character sits centred in a 1ch cell, the five
+     cells start 38 px into the box (integer-aligned). The tablet's clock daemon
+     blits exactly those cells (clock.json + clock-glyphs.png), so the page clock
+     and the per-minute tick coincide. Do not add tabular-nums or letter-spacing. */
   #clock { width: 600px; height: 150px; font-family: "Fraunces"; font-weight: 700; font-size: 150px;
-           line-height: 150px; text-align: center; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+          line-height: 150px; text-align: left; padding-left: 38px; letter-spacing: 0; }
+  #clock span { display: inline-block; width: 1ch; text-align: center; }
 
   /* main: three columns 580 / 560 / 592, 22 px gaps, 1.5 px rules between */
   main { flex: 1; display: grid; grid-template-columns: 580px 560px 592px; column-gap: 22px;
@@ -172,7 +177,7 @@
     <div class="title">{{ masthead }}{% if sad %}{{ sadface(92) }}{% endif %}</div>
     <div class="right">
       <div class="date">{{ now.strftime('%A') }} · <b>{{ now.strftime('%B') }} {{ now.day }}</b></div>
-      <div id="clock">{{ now.strftime('%H:%M') }}</div>
+      <div id="clock">{% for c in now.strftime('%H:%M') %}<span>{{ c }}</span>{% endfor %}</div>
     </div>
   </header>
 

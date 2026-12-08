@@ -15,6 +15,7 @@ import jinja2
 from PIL import Image
 
 PANEL_W, PANEL_H = 1404, 1872  # reMarkable 1 and 2, portrait, 226 dpi
+CLOCK_CHARS = 5  # "HH:MM" is five glyph cells: four digits and the colon
 
 
 def _round_half_up(v: float) -> int:
@@ -121,12 +122,35 @@ def measure(page_html: str, w: int, h: int) -> dict[str, Any]:
     return {**result, "html": page_html}
 
 
-def make_glyphs(size: int, out: Path) -> tuple[Path, int, int]:
+def ink_band(img: Image.Image, pad: int = 3) -> tuple[int, int]:
+    """Rows [top, bottom) of `img` that hold ink (grey < 128), widened by `pad`
+    and clipped to the image. Used to trim the glyph atlas to the digits' ink."""
+    g = img.convert("L")
+    w, h = g.size
+    px = g.load()
+    assert px is not None
+    top, bottom = h, 0
+    for y in range(h):
+        for x in range(w):
+            v = px[x, y]
+            if isinstance(v, tuple):
+                v = v[0]
+            if v < 128:
+                top, bottom = min(top, y), max(bottom, y + 1)
+                break
+    if bottom <= top:
+        return 0, h
+    return max(0, top - pad), min(h, bottom + pad)
+
+
+def make_glyphs(size: int, out: Path) -> tuple[Path, int, int, int]:
     """Render the glyph atlas (Task 8): one row of 11 cells — '0'..'9' and ':'
-    — each `size` px tall, in Fraunces 700 at font-size `size`. The element
-    screenshot of #glyphs is saved as an 8-bit greyscale PNG; each cell is
-    `cw = width // 11` px wide and `ch = height` px tall. Returns
-    (out, cw, ch)."""
+    — in Fraunces 700 at font-size `size` px (line box `size` px tall). The
+    element screenshot of #glyphs is trimmed to the ink band (plus 3 px) so the
+    tablet's tick never repaints page decoration above or below the digits, and
+    saved as an 8-bit greyscale PNG. Each cell is `cw = width // 11` px wide and
+    `ch` px tall. Returns (out, cw, ch, band_top) where band_top is the band's
+    offset inside the `size` px line box."""
     pkg = resources.files("unremarkable")
     env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(pkg / "templates")),
                              autoescape=jinja2.select_autoescape(["html"]))
@@ -156,12 +180,13 @@ def make_glyphs(size: int, out: Path) -> tuple[Path, int, int]:
             out.parent.mkdir(parents=True, exist_ok=True)
             page.locator("#glyphs").screenshot(path=str(out))
             browser.close()
-        img = Image.open(out)
-        w, h = img.size
-    img.convert("L").save(out, optimize=True)  # 8-bit greyscale PNG
-    img = Image.open(out)
+    img = Image.open(out).convert("L")
+    top, bottom = ink_band(img)
+    band_top = top
+    img = img.crop((0, top, img.size[0], bottom))
+    img.save(out, optimize=True)  # 8-bit greyscale PNG
     w, h = img.size
-    return out, w // 11, h
+    return out, w // 11, h, band_top
 
 
 def to_panel(img: Image.Image, cfg: dict[str, Any]) -> Image.Image:
@@ -192,17 +217,26 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
     to_panel(shot, ctx["cfg"]).save(panel, optimize=True)
     (out_dir / "dashboard.html").write_text(page_html, "utf-8")
 
-    # Task 8: clock geometry for the tablet daemon — the #clock rect in panel
-    # coordinates, the computed font size, and the glyph atlas.
+    # Task 8: clock geometry for the tablet daemon. The rect pushed is the box
+    # of the five glyph cells (ink-tight: the atlas is trimmed to the digits'
+    # ink band), not the whole #clock box — so a minute tick never repaints the
+    # header rule that crosses the lower part of that box.
     cfg = ctx["cfg"]
     if geom.get("clock") and geom.get("font_size"):
         landscape = cfg["dashboard"]["orientation"] == "landscape"
         rotate = int(cfg["dashboard"].get("rotate", 90)) if landscape else 0
-        x, y, pw, ph = to_panel_rect(tuple(geom["clock"]), rotate, w, h)
         size = int(geom["font_size"])
-        _, cw, ch = make_glyphs(size, out_dir / "clock-glyphs.png")
+        _, cw, ch, band_top = make_glyphs(size, out_dir / "clock-glyphs.png")
+        bx, by, bw, bh = geom["clock"]
+        n = CLOCK_CHARS
+        # The template starts the cells at (bw - n*cw + 1) // 2 into the box
+        # (38 px for a 600 px box and 105 px cells); the line box is `bh` tall.
+        x0 = round(bx + (bw - n * cw + 1) // 2)
+        y0 = round(by + band_top * bh / size)
+        cells = (x0, y0, n * cw, round(ch * bh / size))
+        cx, cy, pw, ph = to_panel_rect(cells, rotate, w, h)
         (out_dir / "clock.json").write_text(
-            json.dumps({"x": x, "y": y, "w": pw, "h": ph, "size": size,
+            json.dumps({"x": cx, "y": cy, "w": pw, "h": ph, "size": size,
                         "cw": cw, "ch": ch, "waveform": cfg["clock"]["waveform"]},
                        indent=2) + "\n", "utf-8")
     return panel, preview

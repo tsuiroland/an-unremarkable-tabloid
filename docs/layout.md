@@ -53,7 +53,7 @@ is kept in git history — see §9.
 | Header | 48 | 48 | 1776 | 180 | flex row: title left, date + clock right; 5 px rule below |
 | Title | 48 | ~108 | ≤ 1000 | 84 | Fraunces italic, weight 420 |
 | Date line | right-aligned | 48 | auto | 32 | "TUESDAY · December 8": weekday 24 px caps, day 28 px Fraunces bold |
-| **`#clock`** | **1224** | **87** | **600** | **150** | fixed box; HH:MM Fraunces 700, 150 px, tabular figures, right-aligned. Host draws the snapshot time; the daemon blits into the same box (rect from `clock.json`) |
+| **`#clock`** | **1224** | **87** | **600** | **150** | fixed box; HH:MM Fraunces 700, 150 px, each character centred in a 1ch cell (105 px), the five cells starting 38 px into the box. Host draws the snapshot time; the daemon blits the same cells (rect from `clock.json`) |
 | Main | 48 | 257 | 1776 | 1032 | grid `580 / 560 / 592`, gap 22, 1.5 px rules between columns |
 | Weather column | 48 | 257 | 580 | 1032 | top-down: now, feels, AQI, hourly, 5-day cards; comic block pinned to the bottom |
 | "now" row | 48 | 257 | 558 | 190 | icon 140 px + temperature 190 px (unit superscript 76) |
@@ -74,20 +74,24 @@ Rotation mapping for the daemon (PIL `rotate(90, expand=True)`, counter-clockwis
 page rect `(x, y, w, h)` → panel rect `(y, 1872 − x − w, h, w)`. For `#clock`:
 `(1224, 87, 600, 150)` → `(87, 48, 150, 600)` in the 1404 × 1872 framebuffer. `rotate = 270`:
 `(1404 − y − h, x, h, w)`. The plan contains a test that puts a black box in the slot and
-checks the rotated PNG.
+checks the rotated PNG. The rect the daemon receives is not the whole box but the box of the
+five glyph cells, trimmed to the digits' ink band plus 3 px, so a minute tick never
+repaints the header rule that crosses the lower part of the clock box:
+`(103, 85, 119, 525)` on the panel for the default font (`test_page_clock_equals_daemon_blit`
+proves the page clock and the blit coincide pixel for pixel).
 
 ## 4. Typography (px; fonts bundled in `unremarkable/fonts/`)
 
 | Element | Font | Size | Other |
 |---|---|---|---|
 | Title | Fraunces italic 420 | 84 | letter-spacing −1 |
-| Clock | Fraunces 700 | 150 | line-height 150, letter-spacing −6, tabular figures |
+| Clock | Fraunces 700 | 150 | line-height 150, letter-spacing 0, default figures, one 1ch cell per character (no tabular-nums: the atlas and the tick must match) |
 | Temperature | Fraunces 640 | 190 | line-height .82; unit superscript 76 |
 | Month name | Fraunces 700 | 40 | |
 | Section heads (`h2`, kickers) | Inter 700 | 22 / 20 | uppercase, letter-spacing 3, 1.5 px rule below |
 | Body (feels, AQI, events) | Inter | 25–26 | line-height 1.2–1.25 |
 | Event time, "Tomorrow" line, footer | Inter 500–600 | 21–22 | grey `#3a3a3a` |
-| Hourly labels, comic caption, week label | Inter 600 | 19–24 | grey `#6e6e6e` |
+| Hourly labels, comic caption, week label | Inter 600 | 19–24 | grey `#6e6e6e`; hourly labels are 24-hour two-digit strings ("06", "22") so no cell wraps |
 | Day numbers (month grid) | Inter 600 | 22 | today bold white |
 | Headlines | Inter (+ Noto Sans CJK HK) | 23 | line-height 27, one line, ellipsis |
 
