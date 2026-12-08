@@ -105,9 +105,10 @@ Windowing rule (ours): keep items with `published ≥ now − max_age_hours`, ne
 | Interface | Details |
 |---|---|
 | `/dev/fb0` | 1404 × 1872 visible, 16 bpp RGB565 little-endian (2 bytes/pixel); geometry from `FBIOGET_VSCREENINFO` {xres, yres, xres_virtual, yres_virtual}, line length from `FBIOGET_FSCREENINFO` |
-| `MXCFB_SEND_UPDATE` | `struct mxcfb_update_data { update_region {x,y,width,height}, waveform_mode, update_mode, update_marker, temp, flags, alt_buffer_update_prob }` followed by `MXCFB_WAIT_FOR_UPDATE_COMPLETE(update_marker)` |
-| waveform modes | `GC16 = 2` (full quality, flashes), `A2 = 3` (1-bit fast, ~120-260 ms, our minute ticks), `DU = 4` |
-| update modes | `FULL = 0`, `PARTIAL = 1` |
+| `MXCFB_SEND_UPDATE` | `0x4048462E` — `struct mxcfb_update_data { update_region {top,left,width,height}, waveform_mode, update_mode, update_marker, temp, flags, dither_mode, quant_bit, alt_buffer_data }` (72 bytes on ARM32), then `MXCFB_WAIT_FOR_UPDATE_COMPLETE` `0xC008462F` with `{marker, collision_test}` |
+| waveform modes | i.MX EPDC: `DU = 1`, `GC16 = 2` (full quality, flashes; what tabloid-show uses), `GL16 = 3` (16-grey, glare-less), `A2 = 4` (1-bit fast, ~120-260 ms, our minute ticks); `GLR16 = 4`/`GLD16 = 5` per the rM1 header differ from A2 — the spike decides, see plan Task 11 |
+| update modes | `UPDATE_MODE_PARTIAL = 0`, `UPDATE_MODE_FULL = 1` (from `include/uapi/linux/mxcfb.h`, reMarkable/linux `rm1xx_5.4.70_v1.6.x`; tabloid-show uses FULL = 1) |
+| temp / flags | `TEMP_USE_AMBIENT = 0x1000`; `EPDC_FLAG_FORCE_MONOCHROME = 0x02`, `EPDC_FLAG_USE_REGAL = 0x8000` |
 | Power | `/sys/class/power_supply/bq27441-0/status` ∈ `Charging`, `Full`, `Discharging` (`capacity`, `charge_full` µAh, `voltage_now` µV) |
 | Sleep | `/sys/power/state` (`mem`), `/sys/class/rtc/rtc0/wakealarm` (`+seconds`) |
 | Model | `/sys/devices/soc0/machine` (`reMarkable 1.0`), `soc_id` (`i.MX6SL`) |

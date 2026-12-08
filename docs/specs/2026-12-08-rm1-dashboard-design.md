@@ -209,11 +209,12 @@ code structure of the daemon; test names.
 - Firmware 3.30 vs the author's 3.29.1.0: same kernel and ioctl path; `tablet setup` refuses
   unknown models; worst case a reboot.
 - A2 ghosting on the digits: 15-min regional GC16, tunable.
-- **A2 partial updates are not yet verified on this unit.** The constants are the kernel's
-  (`EPDC_WAVEFORM_MODE_A2 = 3`, `UPDATE_MODE_PARTIAL = 1`; GC16 = 2 matches tabloid-show), but
-  the first tablet task in the plan is a spike: blit a small rect with A2/PARTIAL over the
-  stock screen-less state and observe. Fallback order: DU (4), then regional GC16 (a flash in
-  the clock box only), then snapshot clock.
+- **A2 partial updates are not yet verified on this unit.** Update modes are confirmed from the
+  rM1 kernel header (`UPDATE_MODE_PARTIAL = 0`, `FULL = 1`; tabloid-show's GC16 = 2 and
+  `MXCFB_SEND_UPDATE = 0x4048462E` match). The first tablet task in the plan is a spike: blit
+  a small rect with A2, GL16 and DU/PARTIAL over a blank screen and observe. Fallback order:
+  GL16 (glare-less 16-grey), then DU, then regional GC16 (a flash in the clock box only), then
+  snapshot clock. The chosen waveform is a `clock.json` field.
 - Feed drift (RTHK categories, Now API, Google News): guarded by A3; a dead feed is skipped.
 - Host asleep → no pushes; the clock keeps ticking, the page goes stale until the next push.
 - Two writers on `/dev/fb0`: the `busy` pause rule; worst case one garbled minute until the
