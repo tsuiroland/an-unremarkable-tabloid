@@ -39,9 +39,11 @@ go1.27.4, `uv run pytest --version` → 9.2.0, bin/tabloid-show-armv7 = ELF 32-b
 0cd28983… matching docs/build.md. Review NOT done — the reviewer child was stopped before
 delivering; re-dispatch a fresh reviewer for diff c873fa8..24b7a90 on resume. Not complete.
 
-Task 2: IN PROGRESS, stopped mid-task. Uncommitted WIP in the worktree: tests/__init__.py,
-tests/test_config.py (plan text verbatim), unremarkable/config.py DEFAULTS edits (diff matches
-the plan's Interfaces). Steps 2–6 not run or recorded: no RED observed, no commit, no push.
+Task 2: IN PROGRESS, stopped mid-task at Step 5 (the child's last words: "Step 4: 2 passed.
+Step 5: writing docs/config.example.toml"). Orchestrator re-ran `uv run pytest -q` on the WIP:
+2 passed. Uncommitted WIP in the worktree: tests/__init__.py, tests/test_config.py (plan text
+verbatim), unremarkable/config.py DEFAULTS edits (diff matches the plan's Interfaces).
+docs/config.example.toml NOT written; no commit, no push; RED observation not recorded.
 Resume instruction for the fresh implementer: keep the WIP; observe RED by
 `git stash push -- unremarkable/config.py`, `uv run pytest -q tests/test_config.py` (FAIL:
 KeyError), `git stash pop`, `uv run pytest -q` (PASS), then Steps 5–6 as written.
