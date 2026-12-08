@@ -28,7 +28,10 @@ or is a transient `systemd-run` unit. xochitl (stock UI) is only stopped, never 
    (`uv run tabloid push`, quiet exit if the tablet is offline).
 2. `data.py` fetches, each source failing on its own: Open-Meteo (current, hourly, daily),
    every iCal URL, the headline feeds (items older than `max_age_hours` dropped, capped at
-   `per_feed`), optional tasks / sports / XKCD / On-this-day / quotes.
+   `per_feed`), the daily comic (ordered sources, one deterministic pick per date, image →
+   `out/comic.png`; new at the 08:30 tick), optional tasks / sports / On-this-day / quotes.
+   The calendar is also reduced to the month grid (`month`) plus today's (or tomorrow's on the
+   night screen) events.
 3. `render.py` renders `templates/dashboard.html` with Jinja, screenshots it in headless
    Chromium at 1872×1404 (landscape), rotates by `dashboard.rotate` (90) and snaps to the
    panel's 16 greys → `out/dashboard.png` 1404×1872. It also measures `#clock` with Playwright,

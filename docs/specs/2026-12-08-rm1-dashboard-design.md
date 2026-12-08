@@ -16,7 +16,8 @@ lives outside `/home/root/tabloid`, and the notebooks are untouched.
 Goals
 
 - G1 Weather for Hong Kong, °C, Open-Meteo (no key): now, feels-like, hourly, 5-day.
-- G2 Calendar: any iCal link; today and the next days.
+- G2 Calendar: a **month view** — the current month as a grid (today inverted, one dot per
+  event, holidays italic) with today's events listed below; any iCal link.
 - G3 Clock: on USB power a resident daemon redraws HH:MM every minute with A2 partial updates
   (no full-page flash). On battery the page carries a snapshot time and the tablet deep-sleeps
   between 30-minute refreshes. The switch is automatic, from the battery gauge.
@@ -26,6 +27,9 @@ Goals
 - G6 Reversible: reboot → stock UI; `tabloid tablet restore` removes everything; notebooks are
   backed up before any device change.
 - G7 Measured: battery drain per mode is recorded in `docs/battery.md`.
+- G8 Daily laugh: one comic, changing every day at the 08:30 push, from an ordered list of
+  sources (War and Peas → Poorly Drawn Lines → They Can Talk → XKCD); deterministic per day
+  and never the same image two days running; shown at the bottom of the weather column.
 
 Non-goals: touch interaction, seconds on the clock, colour, TRMNL, Toltec, replacing the OS,
 pulling pages when the host is off (the last page stays; the clock keeps ticking on-device).
@@ -64,6 +68,12 @@ Sources (probed today)
   go in config and must pass the feed gate (A3).
 - Now News: `https://newsapi1.now.com/pccw-news-api/api/getNewsList?category=119&pageNo=1&pageSize=20`
   — JSON array with `title` (zh), `publishDate` (epoch ms), `newsId`; 119 = 港聞, 120 = 兩岸國際.
+- Comics (probed today; RSS with images and dates): War and Peas `https://warandpeas.com/feed/`
+  (20 items, fresh), Poorly Drawn Lines `https://poorlydrawnlines.com/feed/` (10 items,
+  enclosure images), They Can Talk `https://theycantalk.com/rss` (20 items, images inside the
+  content), XKCD `https://xkcd.com/info.0.json` (latest only, 3×/week — the fallback). Dead or
+  unusable: The Far Side and GoComics (403), Cyanide & Happiness and Dilbert (no RSS), Reddit
+  RSS (403). `meme-api.com/gimme` works but is uncurated — opt-in only, not a default.
 
 Tabloid internals this design touches
 
@@ -95,13 +105,18 @@ Host — tabloid plus our changes, one repo, one branch
 
 1. `config.toml` (git-ignored where secret): location Hong Kong, °C, masthead title, calendar
    iCal URLs (the user pastes them; never echoed), `[headlines] enabled = true, per_feed = 10,
-   max_age_hours = 3, feeds = [CNN, RTHK, Now News]`, `[tablet] sleep = true`, schedule 30 min.
+   `max_age_hours = 3, feeds = [CNN, RTHK, Now News]`, `[comic] enabled = true, change_at =
+   "08:30", sources = [warandpeas, pdl, theycantalk, xkcd]`, `[screens] morning = "08:30-12:00",
+   night = "22:30-08:30"` (greetings only — every screen is the same page), `[tablet] host =
+   192.168.50.177` (Wi-Fi only, user reserves the address), `sleep = true`, schedule 30 min.
 2. Template `templates/dashboard.html` — geometry, typography and trim rules are specified in
    `docs/layout.md` (mock: `docs/layout-mock.html` / `docs/layout-mock.png`):
    - Header: title left; weekday + date and a fixed `#clock` box (600 × 150 px at x 1224, y 87)
      right. The host renders the snapshot HH:MM into it ("as of" time, used on battery and as
      the fallback); the daemon blits into the same box.
-   - Body: three columns — weather (580) | calendar (560) | news (592), 945 px tall, footer below.
+   - Body: three columns — weather + daily comic (580) | month view + today's events (560) |
+     news (592), 945 px tall, footer below. Every screen (morning / day / night) uses this
+     layout; only the masthead greeting and the Today ↔ Tomorrow list change.
    - News on the `day` screen: one section per feed, kicker "<feed> · past 3 h", up to 10
      single-line headlines each (ellipsis); 30 headlines fit the column (measured in the mock).
    - CSS font stack gains `"Noto Sans CJK HK"` so Chinese headlines are deterministic.
@@ -112,6 +127,16 @@ Host — tabloid plus our changes, one repo, one branch
    - A feed that fails to load is dropped. A feed that loads but has nothing inside the window
      keeps its section with one line, "Nothing in the past 3 h", so the column geometry never
      changes (ruling 7 below).
+3b. Daily comic (`sources/comic.py`, new). Sources in configured order; per source parse RSS
+   (title, pubDate, first image URL from `enclosure` / `media:content` / `<img>` in the
+   content) or XKCD's JSON. Selection, deterministic for the day: `day = local date`; the first
+   source with an item published within the last 24 h wins; otherwise cycle that source's items
+   by `day.toordinal() % len(items)`, skipping the URL recorded in `out/comic-last.json`
+   (written after every render). Download the image (follow redirects, ≤ 10 MB, GIF → first
+   frame), convert to 16 greys, fit inside 557 × 300 (contain) → `out/comic.png`, and expose
+   `comic = {source, title, image, url, published}` to the template. All sources failing →
+   `comic = None`, the box shows a smiley and "No comic today". Tabloid's existing `xkcd`
+   module is replaced by this one (the template's `xkcdbox` goes away).
 4. Clock geometry
    - `render.py` records the `#clock` bounding box with Playwright, maps it through the 90°
      rotation to panel coordinates and writes `out/clock.json` `{x, y, w, h, size}`; `device.py`
@@ -121,7 +146,8 @@ Host — tabloid plus our changes, one repo, one branch
    - Test: a page with a solid black box in the clock slot at known coordinates; the rotated PNG
      must have black pixels exactly at the mapped rect.
 5. Scheduling: `~/.config/systemd/user/tabloid-refresh.service` + `.timer`
-   (`OnCalendar=*-*-* *:00/30:00`, no delay, not persistent). The service runs
+   (`OnCalendar=*-*-* *:00/30:00`, no delay, not persistent); the 08:30 tick is the daily comic
+   change. The service runs
    `uv run tabloid push`, which already waits for the tablet's awake window. Install/uninstall
    with `systemctl --user enable --now` / `disable --now`.
 6. Battery log: `docs/battery.md` — %/h for "USB, daemon ticking" and "battery, deep sleep".
@@ -155,8 +181,8 @@ code structure of the daemon; test names.
 
 ## 7. Acceptance (each backed by a command in the plan)
 
-- A1 `tabloid preview --demo` renders the three-column page with the clock slot; output PNG is
-  1404×1872 with 16 grey levels.
+- A1 `tabloid preview --demo` renders the three-column page with the month grid, the comic box
+   and the clock slot; output PNG is 1404×1872 with 16 grey levels.
 - A2 Unit tests: 3-hour window filter; Google News suffix strip; Now News mapping; dead feed
   skipped; clock rect mapping after rotation.
 - A3 Feed gate (live): every configured feed returns ≥ 1 item dated within 24 h, else non-zero.
@@ -170,6 +196,13 @@ code structure of the daemon; test names.
 - A7 Battery %/h for both modes recorded in `docs/battery.md`.
 - A8 `systemctl --user list-timers` shows the next :00/:30; a manual `systemctl --user start
   tabloid-refresh.service` pushes successfully.
+- A9 Comic: with fixture feeds, renders for two consecutive dates pick different images and the
+   08:30 render matches the day's pick on every later render the same day; a dead source list
+   yields the "No comic today" box without failing the page.
+- A10 Month view: for a fixture calendar, today's cell is inverted, dots equal the event count
+   (max 4), a month needing 6 rows still fits 945 px, the night screen lists tomorrow.
+- A11 Screens: `tabloid preview --demo --at 09:00`, `--at 13:00`, `--at 23:00` all render the
+   same three-column layout; only the masthead and the Today/Tomorrow list differ.
 
 ## 8. Risks
 
@@ -212,13 +245,17 @@ Settled by me — the builder follows these without asking:
 8. Tests: `pytest` in a `uv` dev dependency group, `tests/` package at the repo root, fixtures
    under `tests/fixtures/` (RSS, Atom, Now News JSON, iCal); `device/size_check_test.go` is the
    model for the Go side.
-9. Tablet address: `tablet.host` becomes an ordered list, USB first (`10.11.99.1`), then Wi-Fi
-   (`192.168.50.177`); `connect_when_awake` tries each per attempt. The Wi-Fi address must be
-   reserved on the router (user's call, §10).
+9. Tablet address: **Wi-Fi only** (user's call) — `tablet.host = 192.168.50.177`, reserved on
+   the router by the user; the USB link is power plus SSH for maintenance (`10.11.99.1`), never
+   the push target. `tablet setup` is run over USB once.
 
-## 10. Open — the user's calls (asked 8 Dec 2026)
+## 10. Resolved — the user's calls (8 Dec 2026)
 
-- Timed screens: always the day layout, or keep morning/night screens?
-- Clock risk: spike A2 first with fallbacks (recommended), or go straight to regional GC16?
-- Tablet address: USB + Wi-Fi with a router reservation, Wi-Fi only, or USB only?
-- A5 wording as relaxed above, or change the sleep loop to suspend immediately on battery?
+- Timed screens: greetings kept (morning 08:30–12:00, night 22:30–08:30, afternoon/evening for
+  one refresh), **every screen uses the new three-column layout**; night lists Tomorrow.
+- Clock risk: **spike A2/PARTIAL first** on the real unit; fallbacks DU, then regional GC16.
+- Tablet address: **Wi-Fi only** (`192.168.50.177`, router reservation by the user); USB is power
+  and maintenance SSH.
+- A5: **relaxed** — sleeps by the end of the current wake window (≤ 3 min).
+- Calendar: **month view** (user's correction, 8 Dec 2026) with today's events below the grid.
+- Daily comic: added (G8), changes at **08:30**, sources in the order above.

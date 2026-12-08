@@ -17,13 +17,16 @@ is tabloid as cloned. Types are Python-ish on the host side, C structs on the de
 | `units.temperature` | `"celsius"\|"fahrenheit"` | ours: `celsius` | |
 | `units.aqi` | `"us"\|"eu"` | `us` | |
 | `calendar.ics_urls` | list[str] | user pastes | Secret iCal links |
-| `calendar.days_ahead` | int | `3` | Days of events shown |
+| `calendar.days_ahead` | int | `3` | Days of events fetched for the dots and the list |
+| `calendar.week_start` | int | ours: `6` (Sunday) | First weekday column of the month grid (0 = Monday) |
+| `[comic]` | table | **ours** | `enabled = true`, `change_at = "08:30"`, `sources = ["warandpeas", "pdl", "theycantalk", "xkcd"]` (ordered), `max_age_hours = 24` |
+| `[screens]` | table | ours: `morning = "08:30-12:00"`, `night = "22:30-08:30"` | Greetings only; every screen is the same three-column page |
 | `headlines.enabled` | bool | `true` | |
 | `headlines.per_feed` | int | ours: `10` | Max items per feed |
 | `headlines.max_age_hours` | int | **ours, new** `3` | Drop items older than this |
 | `headlines.feeds` | list[str \| dict] | ours: CNN (Google News), RTHK, Now News | `{"name": ..., "url": ...}` RSS/Atom, or `{"kind": "nownews", "name": ..., "category": 119}` **ours** |
 | `schedule.minutes` | int | `30` | Refresh interval; must match the timer |
-| `tablet.host` | str | `10.11.99.1` | SSH target (USB); Wi-Fi `192.168.50.177` works too |
+| `tablet.host` | str | ours: `192.168.50.177` (Wi-Fi, router-reserved) | SSH target; USB `10.11.99.1` only for setup/maintenance |
 | `tablet.user` | str | `root` | |
 | `tablet.remote_dir` | str | `/home/root/tabloid` | Only directory touched on the tablet |
 | `tablet.sleep` | bool | `true` | Run the sleep loop (battery mode) |
@@ -41,6 +44,8 @@ is tabloid as cloned. Types are Python-ish on the host side, C structs on the de
 | `weather` | dict or None | sources/weather | See B1 |
 | `aqi` | `{value:int, label:str, source:str, pm25:float\|None, scale:str}` or None | sources | |
 | `calendar` | `{today: list[event], upcoming: list[day]}` or None | sources/calendar | `event = {title:str, time:str ("All day" or "HH:MM"), all_day:bool}`; `day = {date:date, label:str, events:list[event]}` |
+| `month` | `{name:str, year:int, week:int, weeks:list[list[cell]]}` **ours** | data.py (from the same iCal data) | `cell = {day:int, date:date, in_month:bool, today:bool, holiday:bool, events:int}`; 5 or 6 weeks, Sunday first |
+| `comic` | `{source:str, title:str, image:str (file path), url:str, published:datetime}` or None **ours** | sources/comic.py | Deterministic per local date; `None` → "No comic today" box |
 | `tm` | `{events: list[event], date}` or None | data.py | Tomorrow |
 | `tasks` | list[task] | sources/ticktick | `task = {title:str, when:str, high:bool, list:str}` |
 | `due_today`, `due_tomorrow` | list[task] | data.py | |
@@ -72,6 +77,10 @@ is tabloid as cloned. Types are Python-ish on the host side, C structs on the de
 | RTHK 即時新聞 | `https://rthk9.rthk.hk/rthk/news/rss/c_expressnews_greaterchina.xml` | `channel/title`, `item/title` (CDATA, zh-HK), `item/pubDate`, `item/link`, `item/guid` | RFC 822 with `+0800` |
 | Now News | `https://newsapi1.now.com/pccw-news-api/api/getNewsList?category=119&pageNo=1&pageSize=20` | JSON array: `newsId:str`, `title:str` (zh), `categoryName:str`, `publishDate` | epoch **milliseconds** |
 | TickTick | Open API (optional) | tasks | — |
+| War and Peas | `https://warandpeas.com/feed/` (RSS) | `item/title`, `item/pubDate`, first image in `enclosure` / `media:content` / content `<img>` **ours** | RFC 822 |
+| Poorly Drawn Lines | `https://poorlydrawnlines.com/feed/` (RSS) | same; images are `wp-content/uploads/…/*.png` enclosures **ours** | RFC 822 |
+| They Can Talk | `https://theycantalk.com/rss` (RSS) | same; images are `64.media.tumblr.com/…` inside the content **ours** | RFC 822 |
+| XKCD | `https://xkcd.com/info.0.json` | `num`, `safe_title`, `img`, `alt`, `year`, `month`, `day` **ours** (fallback) | date fields |
 
 Windowing rule (ours): keep items with `published ≥ now − max_age_hours`, newest first, then
 `per_feed`. Items without a parsable timestamp are dropped (never shown as fresh).
