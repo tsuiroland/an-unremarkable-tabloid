@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>rthk.hk - 即時新聞: 本地</title>
+    <link>https://news.rthk.hk/rthk/ch/category/latest-news.htm</link>
+    <description>RTHK 即時新聞</description>
+    <item>
+      <title><![CDATA[政府公布新一份財政預算案重點]]></title>
+      <link>https://news.rthk.hk/rthk/ch/component/k2/1234567-20261208.htm</link>
+      <pubDate>Tue, 08 Dec 2026 17:00:00 +0800</pubDate>
+      <guid isPermaLink="false">1234567</guid>
+    </item>
+    <item>
+      <title><![CDATA[本港昨晚發生十宗交通事故]]></title>
+      <link>https://news.rthk.hk/rthk/ch/component/k2/1234568-20261208.htm</link>
+      <pubDate>Tue, 08 Dec 2026 16:30:00 +0800</pubDate>
+      <guid isPermaLink="false">1234568</guid>
+    </item>
+  </channel>
+</rss>

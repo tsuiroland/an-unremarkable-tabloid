@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Google News: site:cnn.com</title>
+    <link>https://news.google.com</link>
+    <description>Google News search results for site:cnn.com</description>
+    <item>
+      <title>Senate passes sweeping election bill - CNN</title>
+      <link>https://news.google.com/rss/articles/aaa</link>
+      <pubDate>Tue, 08 Dec 2026 08:40:00 GMT</pubDate>
+      <source url="https://www.cnn.com">CNN</source>
+    </item>
+    <item>
+      <title>Coastal storm forces island evacuations - CNN</title>
+      <link>https://news.google.com/rss/articles/bbb</link>
+      <pubDate>Tue, 08 Dec 2026 04:40:00 GMT</pubDate>
+      <source url="https://www.cnn.com">CNN</source>
+    </item>
+    <item>
+      <title>Markets rally after central bank decision - CNN</title>
+      <link>https://news.google.com/rss/articles/ccc</link>
+      <source url="https://www.cnn.com">CNN</source>
+    </item>
+  </channel>
+</rss>
