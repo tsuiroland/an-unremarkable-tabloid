@@ -27,3 +27,5 @@ two worktrees — fast-forward into rm1-dashboard at finish — cost if wrong: o
 | Task 13 ExecStart python -m unremarkable --dir base run | cli `run` | existing command | — | ok |
 
 ## Progress
+
+Task 1: Ruling: accept pytest 9.2.0 for the Expected line "pytest 8." — the plan's binding text is `dev = ["pytest>=8"]`, which resolves to 9.2.0 today, and every planned test uses only stable pytest APIs (asserts, monkeypatch, tmp_path) — cost if wrong: a pytest-9 incompatibility in a test, visible as a failing test, fixable by pinning `<9`.
