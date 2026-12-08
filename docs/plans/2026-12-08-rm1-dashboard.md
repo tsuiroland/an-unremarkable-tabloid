@@ -251,15 +251,18 @@ Layout: `docs/layout.md` v2. Tablet facts and safety rules: `docs/flow.md` §1, 
   `DTSTART;VALUE=DATE:20261225` "Christmas Day", `20270102T120000` "Lunch".
 - [ ] **Step 2: Write the failing tests** — `tests/test_month.py`:
   ```python
-  def test_dec_2026_sunday_start()   # 5 weeks; weeks[0][0].date == 2026-11-30, in_month False; today 2026-12-08 -> weeks[1][1].today; events 2 on 2026-12-08; holiday on 12-25; week == 50; name == "December"
-  def test_may_2027_has_six_rows()   # len(weeks) == 6
-  def test_monday_start_shifts()     # Feb 2027: sunday -> first cell 2027-01-31; monday -> 2027-02-01
-  def test_year_boundary_cells()     # Dec 2026: last row has 2027-01-01..03 with in_month False
-  def test_calendar_span(monkeypatch)  # urlopen -> basic.ics; span (2026-11-29, 2026-12-31): by_day[2026-12-08] has 2 events, 2027-01-02 absent
+  def test_dec_2026_sunday_start()   # 5 weeks; weeks[0][0].date == 2026-11-29, in_month False (Dec 1, 2026 is a Tuesday — ruling 8 Dec 2026); today 2026-12-08 -> weeks[1][2].today; events 2 on 2026-12-08; holiday on 12-25; week == 50; name == "December"
+  def test_may_2027_has_six_rows()     # len(weeks) == 6
+  def test_monday_start_shifts()       # Feb 2027: sunday -> first cell 2027-01-31; monday -> 2027-02-01
+  def test_year_boundary_cells()       # Dec 2026: last row has 2027-01-01..02 with in_month False
+  def test_calendar_span(monkeypatch)  # urlopen -> basic.ics; span (2026-11-29, 2026-12-31): by_day[2026-12-08] has 2 events, 2027-01-02 absent; spans are inclusive on both ends: span end 2027-01-02 keeps 'Lunch' 12:00 that day (ruling 8 Dec 2026)
   ```
 - [ ] **Step 3: Run** — `uv run pytest -q tests/test_month.py` → Expected: FAIL (ImportError `grid_range`).
-- [ ] **Step 4: Implement**; in `calendar()` fetch `between(start, end)` where start/end come
-  from `span` (midnight boundaries in `tz`), keep sorting and `upcoming` as today+1…days_ahead.
+- [ ] **Step 4: Implement**; in `calendar()` fetch `between(start, end)` where start = span[0]
+  00:00 and end = (span[1] + 1 day) 00:00 in `tz` (span inclusive on both ends — ruling);
+  keep sorting and `upcoming` as today+1…days_ahead; `by_day` indexes every in-span event
+  (month dots never vanish as the day advances), `today`/`upcoming` keep the pre-existing
+  "already over" filter.
 - [ ] **Step 5: Run** — `uv run pytest -q` → Expected: PASS.
 - [ ] **Step 6: Commit** — `git add unremarkable/data.py tests && git commit -m "calendar: month grid and span-based fetch"`.
 
