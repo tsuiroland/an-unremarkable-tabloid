@@ -96,13 +96,14 @@ Host — tabloid plus our changes, one repo, one branch
 1. `config.toml` (git-ignored where secret): location Hong Kong, °C, masthead title, calendar
    iCal URLs (the user pastes them; never echoed), `[headlines] enabled = true, per_feed = 10,
    max_age_hours = 3, feeds = [CNN, RTHK, Now News]`, `[tablet] sleep = true`, schedule 30 min.
-2. Template `templates/dashboard.html`
-   - Clock slot `<div id="clock">` in the header under the dateline. The host renders the
-     snapshot HH:MM into it ("as of" time, used on battery and as the fallback).
-   - Headlines on the `day` screen in a right-hand column: three feed sections, kicker
-     "<feed> · past 3 h", up to 10 items each, two-line clamp with ellipsis.
-   - Landscape `main` becomes three columns: weather | calendar + tasks | news. Font sizes are
-     tuned until 3 × 10 headlines fit without overflow (fixture test, G4).
+2. Template `templates/dashboard.html` — geometry, typography and trim rules are specified in
+   `docs/layout.md` (mock: `docs/layout-mock.html` / `docs/layout-mock.png`):
+   - Header: title left; weekday + date and a fixed `#clock` box (600 × 150 px at x 1224, y 87)
+     right. The host renders the snapshot HH:MM into it ("as of" time, used on battery and as
+     the fallback); the daemon blits into the same box.
+   - Body: three columns — weather (580) | calendar (560) | news (592), 945 px tall, footer below.
+   - News on the `day` screen: one section per feed, kicker "<feed> · past 3 h", up to 10
+     single-line headlines each (ellipsis); 30 headlines fit the column (measured in the mock).
    - CSS font stack gains `"Noto Sans CJK HK"` so Chinese headlines are deterministic.
 3. Headlines code
    - `headlines()` takes `max_age_hours`; items are dated from `pubDate` (RSS),
@@ -144,10 +145,11 @@ Tablet — only `/home/root/tabloid`
 ## 6. Decided here vs left to the builder
 
 Decided: everything above — fonts (Fraunces digits), 30-min page refresh, 15-min GC16, A2
-waveform, 3-hour window, 10 per feed, landscape, HKT, systemd user timer, Go for the daemon.
+waveform, 3-hour window, 10 per feed, landscape, HKT, systemd user timer, Go for the daemon,
+and the layout (`docs/layout.md`: regions, sizes, trim order).
 
-Builder's call: exact column widths and font sizes within the fit constraint; atlas layout;
-whether `hold` is touched every 10 s or 30 s; internal code structure of the daemon; test names.
+Builder's call: glyph atlas layout; whether `hold` is touched every 10 s or 30 s; internal
+code structure of the daemon; test names.
 
 ## 7. Acceptance (each backed by a command in the plan)
 
