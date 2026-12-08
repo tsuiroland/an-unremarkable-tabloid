@@ -28,6 +28,10 @@ two worktrees — fast-forward into rm1-dashboard at finish — cost if wrong: o
 
 ## Progress
 
+Task 3: review fix_needed (3 Important) → fixed in 0a56787: sort newest-first BEFORE the per_feed cap (oldest-first feeds kept their oldest items); one malformed Now News timestamp no longer kills the feed (per-item try/except → undated); Now News page size max(20, per_feed) then window/cap. RED observed for each finding; `uv run pytest -q` -> 23 passed; orchestrator re-ran: 23 passed, pushed, clean. Ruling: Now News fetches 20 per page — cost if wrong: a slightly larger API response. Minors done: fixture typo 渦聞→港聞; pinning test for epoch-seconds and naive-as-UTC dates. Orchestrator live check with real feeds (3 h window, per_feed 10, ~22:00 HKT): CNN 9, RTHK 2, Now 新聞 10. Re-review pending.
+
+Task 4: implemented in bbeb75b (RED: ImportError cannot import name 'comic' — same cause as the plan's ModuleNotFoundError; GREEN 19 passed); orchestrator-verified: live for_page() picked a real War and Peas strip, comic.png 557×300 mode L with exactly 16 levels. Deviation: the aspect-test image is grey, not white (white on a white canvas is unmeasurable). Review pending.
+
 Task 2: complete (commits ee13e92..2dcf836, tests: `uv run pytest -q` -> 2 passed; review: approve). Deferred minors: tests/test_config.py has PEP8 blank lines the plan snippet lacked (cosmetic); docs/config.example.toml repeats week_start = 6 which equals the default (intentional: full example).
 
 Task 3: implemented in 36c5592 (RED observed: TypeError unexpected keyword 'max_age_hours', all 9 failing; GREEN: `uv run pytest -q` -> 11 passed; orchestrator re-ran: 11 passed, clean, pushed). Child's own first implementation had a bug (RSS pubDate never parsed because the Atom namespace string is always truthy) caught by its tests and fixed before commit. Ruling: nownews fixture order NOW-20h, NOW-2h, NOW-1h (oldest first) — the brief's order was self-contradictory, the plan's "oldest first" wins — cost if wrong: none (fixture only). Review pending.
