@@ -28,7 +28,11 @@ two worktrees — fast-forward into rm1-dashboard at finish — cost if wrong: o
 
 ## Progress
 
-Task 6: implemented in f40af03 (RED: KeyError 'month' / 'list_day', comic fetch count 0 — all 6 failing; GREEN: `uv run pytest -q` -> 37 passed; orchestrator re-ran: 37 passed, pushed, clean). No deviations. Note for docs: data-dictionary section B still lists the retired `tm` and lacks list_day/list_events/other_line — update with Task 7. Review pending.
+Task 6: fix pass 7e08538 (RED per item: dropping 'morning'/'night' from the gate -> calls 0; removing [:4] -> 5 events; bad calendar config -> uncaught ValueError; now-propagation pin passed immediately — pin only); `uv run pytest -q` -> 42 passed; orchestrator re-ran: 42 passed, pushed, clean. Ruling: a malformed [calendar] config degrades (empty-grid month + 'Calendar config unreadable' problem) instead of crashing the page. Re-review pending.
+
+Task 5: complete — fix 89f8ddb (dots-vs-list split pinned with an over-but-in-month event; holiday datetimes normalised; week_start %= 7; default-span widening pinned), re-review approve. Deferred minors: two vacuous list-side assertions in test_past_event_kept_in_dots_but_not_listed (the complementary calls carry the proof); negative week_start values normalise silently (only 13 is pinned).
+
+Task 6: implemented in f40af03 (RED: KeyError 'month' / 'list_day', comic fetch count 0 — all 6 failing; GREEN: `uv run pytest -q` -> 37 passed; orchestrator re-ran: 37 passed, pushed, clean). No deviations. Note for docs: data-dictionary section B still lists the retired `tm` and lacks list_day/list_events/other_line — update with Task 7. Review: fix_needed (test-only Important) → fixed in 7e08538.
 
 Task 4: complete — fix c397b7d (RED observed per item: 'assert 102 == 100' pinning the 16-level snap; image-less item won the pick; relative base -> None; fixture KeyError), re-review approve; deferred minors: naive `now` must be aware (document in pick()), data-dictionary XKCD `alt` row, no explicit never-raises test for for_page, fixture indentation cosmetic.
 
