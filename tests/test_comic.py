@@ -130,6 +130,41 @@ def test_prepare_preserves_aspect(tmp_path):
     w, h = bbox[2] - bbox[0], bbox[3] - bbox[1]
     assert w == 557
     assert abs(h - 56) <= 1
+    # The 16-level snap is pinned here: grey 100 must come out as round(100/17)*17 = 102.
+    assert img.getpixel((278, 150)) == 102
+
+
+def test_pick_skips_items_without_image():
+    """An item whose image URL is missing must never win the pick (it would starve the page)."""
+    xml = (b'<?xml version="1.0" encoding="UTF-8"?>\n'
+           b'<rss version="2.0"><channel><title>T</title><link>https://example.invalid/</link>'
+           b'<item><title>Imageless Fresh Item</title><link>https://example.invalid/a/</link>'
+           b'<pubDate>Tue, 08 Dec 2026 16:30:00 +0800</pubDate></item>'
+           b'<item><title>Imaged Fresh Item</title><link>https://example.invalid/b/</link>'
+           b'<pubDate>Tue, 08 Dec 2026 15:30:00 +0800</pubDate>'
+           b'<enclosure url="https://example.invalid/b/i.png" type="image/png"/></item>'
+           b'</channel></rss>')
+    p = comic.pick(CFG, NOW, None, lambda url: xml)
+    assert p is not None
+    assert p["url"] == "https://example.invalid/b/i.png"
+
+
+def test_image_url_fallbacks():
+    """media:content and a bare <img> in <description> are found when there is no enclosure."""
+    its = {it["title"]: it["url"] for it in comic.items("pdl", _fetch)}
+    assert its["Martian Carousel Audit"] == "https://example.invalid/pdl/i4.png"  # media:content
+    assert its["Underground Umbrella Repair"] == "https://example.invalid/pdl/i5.png"  # <img> in description
+
+
+def test_for_page_accepts_relative_base(tmp_path, monkeypatch):
+    """A relative base must be resolved before as_uri(), or for_page silently returns None."""
+    monkeypatch.chdir(tmp_path)
+    p = comic.for_page(CFG, NOW, Path("."), _fetch)
+    assert p is not None
+    assert p["image"].startswith("file://")
+    assert Path(urlparse(p["image"]).path) == tmp_path / "out" / "comic.png"
+    last = json.loads((tmp_path / "out" / "comic-last.json").read_text("utf-8"))
+    assert last["url"] == p["url"]
 
 
 def test_for_page_writes_last_json(tmp_path):

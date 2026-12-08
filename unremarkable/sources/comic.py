@@ -83,7 +83,7 @@ def pick(cfg: dict, now: dt.datetime, last_url: str | None,
     fallback: tuple[str, list[dict]] | None = None
     for source in comic_cfg.get("sources", []):
         try:
-            its = items(source, fetch)
+            its = [it for it in items(source, fetch) if it["url"]]
         except Exception:  # noqa: BLE001 - a dead source must not kill the page
             continue
         if not its:
@@ -125,7 +125,7 @@ def for_page(cfg: dict, now: dt.datetime, base: Path,
              fetch: Callable[[str], bytes] = _get) -> dict | None:
     """Pick, download and fit today's comic under `base/out`; never raises."""
     try:
-        base = Path(base)
+        base = Path(base).resolve()  # as_uri() needs an absolute path
         out_dir = base / "out"
         out_dir.mkdir(parents=True, exist_ok=True)
         last_path = out_dir / "comic-last.json"
