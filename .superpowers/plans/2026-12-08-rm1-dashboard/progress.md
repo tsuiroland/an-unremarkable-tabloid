@@ -28,4 +28,22 @@ two worktrees — fast-forward into rm1-dashboard at finish — cost if wrong: o
 
 ## Progress
 
+PAUSED 2026-12-08 ~19:40 HKT at the user's request: the Qwen endpoint (tf-8080, delegation
+model) goes offline for maintenance for a few hours. Both running children were stopped
+(delegate list = 0 live). Resume on the user's word after
+`curl -s -o /dev/null -w '%{http_code}\n' --max-time 8 http://100.74.254.15:8080/v1/models`
+answers 401 (= up).
+
+Task 1: implemented in 24b7a90 (pushed); orchestrator-verified: `go vet`/`go test` ok on
+go1.27.4, `uv run pytest --version` → 9.2.0, bin/tabloid-show-armv7 = ELF 32-bit ARM with sha256
+0cd28983… matching docs/build.md. Review NOT done — the reviewer child was stopped before
+delivering; re-dispatch a fresh reviewer for diff c873fa8..24b7a90 on resume. Not complete.
+
+Task 2: IN PROGRESS, stopped mid-task. Uncommitted WIP in the worktree: tests/__init__.py,
+tests/test_config.py (plan text verbatim), unremarkable/config.py DEFAULTS edits (diff matches
+the plan's Interfaces). Steps 2–6 not run or recorded: no RED observed, no commit, no push.
+Resume instruction for the fresh implementer: keep the WIP; observe RED by
+`git stash push -- unremarkable/config.py`, `uv run pytest -q tests/test_config.py` (FAIL:
+KeyError), `git stash pop`, `uv run pytest -q` (PASS), then Steps 5–6 as written.
+
 Task 1: Ruling: accept pytest 9.2.0 for the Expected line "pytest 8." — the plan's binding text is `dev = ["pytest>=8"]`, which resolves to 9.2.0 today, and every planned test uses only stable pytest APIs (asserts, monkeypatch, tmp_path) — cost if wrong: a pytest-9 incompatibility in a test, visible as a failing test, fixable by pinning `<9`.
