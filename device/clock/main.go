@@ -36,7 +36,7 @@ type clockCfg struct {
 	Y        int    `json:"y"`
 	W        int    `json:"w"`
 	H        int    `json:"h"`
-	Size     int    `json:"size"`
+	Size     int    `json:"size"` // font px; informational — the atlas already encodes it
 	CW       int    `json:"cw"`
 	CH       int    `json:"ch"`
 	Waveform string `json:"waveform"`
@@ -90,7 +90,9 @@ func isBinary(waveform uint32) bool {
 	return false
 }
 
-// localNow applies the host's UTC offset (seconds, from the offset file).
+// localNow applies the host's UTC offset in seconds (from the offset file) and
+// keeps the input's location (UTC on the tablet). Minute boundaries are exact
+// because real offsets are whole minutes.
 func localNow(offsetSec int, t time.Time) time.Time {
 	return t.Add(time.Duration(offsetSec) * time.Second)
 }
@@ -149,6 +151,8 @@ func cellsLayout(rect epdc.Rect, cw, ch, n int) []epdc.Rect {
 }
 
 // glyphPanelPos maps atlas pixel (gx, gy) of character i to panel coordinates.
+// It is the reference formula for the cell layout; blit() evaluates the same
+// mapping from cellsLayout().
 func glyphPanelPos(rect epdc.Rect, cw, ch, n, i, gx, gy int) (int, int) {
 	top := int(rect.Top) + (int(rect.Height)+n*cw)/2 - (i+1)*cw
 	return int(rect.Left) + gy, top + (cw - 1 - gx)
@@ -171,14 +175,15 @@ func blit(rect epdc.Rect, cw, ch int, s string, atlas *image.Gray, waveform uint
 	}
 	binary := isBinary(waveform)
 	ab := atlas.Bounds()
+	cells := cellsLayout(rect, cw, ch, len(digits))
 	for i, cell := range digits {
 		if cell < 0 {
 			continue
 		}
 		for gx := 0; gx < cw; gx++ {
 			for gy := 0; gy < ch; gy++ {
-				px, py := glyphPanelPos(rect, cw, ch, len(digits), i, gx, gy)
-				rx, ry := px-int(rect.Left), py-int(rect.Top)
+				// Same mapping as glyphPanelPos, from the shared cell layout.
+				rx, ry := gy, int(cells[i].Top)-int(rect.Top)+(cw-1-gx)
 				sx, sy := cell*cw+gx, gy
 				if rx < 0 || rx >= w || ry < 0 || ry >= h ||
 					sx < ab.Min.X || sx >= ab.Max.X || sy < ab.Min.Y || sy >= ab.Max.Y {
@@ -297,6 +302,13 @@ func (d *daemon) reload() {
 				atlas.Bounds().Dx(), atlas.Bounds().Dy(), cfg.CW, cfg.CH)
 		}
 		if err == nil {
+			scr := d.fb.Info()
+			if cfg.X+cfg.W > int(scr.Xres) || cfg.Y+cfg.H > int(scr.Yres) {
+				err = fmt.Errorf("rect %d,%d %dx%d outside the %dx%d screen",
+					cfg.X, cfg.Y, cfg.W, cfg.H, scr.Xres, scr.Yres)
+			}
+		}
+		if err == nil {
 			d.cfg, d.atlas = cfg, atlas
 			d.drawn = time.Time{} // force a redraw with the new geometry
 			log.Printf("loaded clock.json: rect %d,%d %dx%d cell %dx%d %s (offset %d)",
@@ -316,14 +328,20 @@ func readFileOr(path string) []byte {
 	return data
 }
 
-// draw blits the local time into the clock rect and sends one partial update.
-func (d *daemon) draw(local time.Time) error {
+// draw blits the local time into the clock rect and sends one partial update;
+// returns how long the blit and the update took.
+func (d *daemon) draw(local time.Time) (time.Duration, error) {
 	wave, err := waveformByName(d.cfg.Waveform)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	r := d.cfg.rect()
-	img := blit(r, d.cfg.CW, d.cfg.CH, local.Format("15:04"), d.atlas, wave)
+	s := local.Format("15:04")
+	if len(s)*d.cfg.CW > int(r.Height) || d.cfg.CH > int(r.Width) {
+		return 0, fmt.Errorf("%q does not fit the clock rect %dx%d", s, r.Width, r.Height)
+	}
+	start := time.Now()
+	img := blit(r, d.cfg.CW, d.cfg.CH, s, d.atlas, wave)
 	// epdc.WriteRect indexes its image with absolute panel coordinates.
 	top, left := int(r.Top), int(r.Left)
 	off := image.NewGray(image.Rect(left, top, left+int(r.Width), top+int(r.Height)))
@@ -333,9 +351,12 @@ func (d *daemon) draw(local time.Time) error {
 		}
 	}
 	if err := d.fb.WriteRect(off, top, left); err != nil {
-		return err
+		return 0, err
 	}
-	return d.fb.Update(r, wave, epdc.ModePartial)
+	if err := d.fb.Update(r, wave, epdc.ModePartial); err != nil {
+		return 0, err
+	}
+	return time.Since(start), nil
 }
 
 // tick runs one loop iteration and returns how long to sleep afterwards.
@@ -368,10 +389,10 @@ func (d *daemon) tick(now time.Time) time.Duration {
 	local := localNow(d.offset, now)
 	minute := local.Truncate(time.Minute)
 	if !minute.Equal(d.drawn) {
-		if err := d.draw(minute); err != nil {
+		if took, err := d.draw(minute); err != nil {
 			log.Printf("tick %s: %v", minute.Format("15:04"), err)
 		} else {
-			log.Printf("tick %s (%s)", minute.Format("15:04"), d.cfg.Waveform)
+			log.Printf("tick %s (%s, %d ms)", minute.Format("15:04"), d.cfg.Waveform, took.Milliseconds())
 			d.drawn = minute
 		}
 	}
@@ -427,7 +448,7 @@ func (d *daemon) run(once bool) int {
 func main() {
 	dir := flag.String("dir", "/home/root/tabloid", "directory holding clock.json, clock-glyphs.png, busy, hold and offset")
 	fbPath := flag.String("fb", "/dev/fb0", "framebuffer device")
-	poll := flag.Duration("poll", time.Second, "longest wait between loop iterations")
+	poll := flag.Duration("poll", time.Second, "longest wait between loop iterations (the loop still wakes at every minute boundary)")
 	once := flag.Bool("once", false, "run one iteration and exit")
 	spike := flag.Bool("spike", false, "run the waveform timing spike and exit")
 	clean := flag.Duration("clean", 15*time.Minute, "interval between regional GC16 cleans")

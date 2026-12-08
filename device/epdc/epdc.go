@@ -93,8 +93,13 @@ func (fb *FB) Info() Screen {
 }
 
 // WriteRect writes the rows of g that fall inside [top, top+dy) x [left, left+dx)
-// into the framebuffer, encoding per the screen depth. Only those rows are
-// touched; the rest of the framebuffer is left alone.
+// into the framebuffer, encoding per the screen depth (dx, dy = g's own size).
+// Only those rows are touched; the rest of the framebuffer is left alone.
+//
+// g is indexed with ABSOLUTE panel coordinates: g.GrayAt(x, y) is read for
+// x in [left, left+dx) and y in [top, top+dy), so g's bounds must cover that
+// rectangle — pass a full-screen image (tabloid-show) or one whose bounds start
+// at (left, top) (the clock daemon).
 func (fb *FB) WriteRect(g *image.Gray, top, left int) error {
 	s := fb.screen
 	b := g.Bounds()
@@ -103,6 +108,10 @@ func (fb *FB) WriteRect(g *image.Gray, top, left int) error {
 		top+dy > int(s.Yres) || left+dx > int(s.Xres) {
 		return fmt.Errorf("WriteRect: %dx%d at (%d,%d) outside %dx%d screen",
 			dx, dy, left, top, s.Xres, s.Yres)
+	}
+	if left < b.Min.X || top < b.Min.Y || left+dx > b.Max.X || top+dy > b.Max.Y {
+		return fmt.Errorf("WriteRect: image bounds %v do not cover x[%d,%d) y[%d,%d)",
+			b, left, left+dx, top, top+dy)
 	}
 	bytesPP := int(s.Bpp / 8)
 	row := make([]byte, dx*bytesPP)
@@ -146,6 +155,10 @@ func (fb *FB) Update(r Rect, waveform, mode uint32) error {
 		return fmt.Errorf("MXCFB_SEND_UPDATE: %w", err)
 	}
 	wait := updateMarkerData{Marker: updateMarker}
+	// The wait's own error is ignored on purpose (as tabloid-show always has):
+	// the update was already sent, the EPDC reports marker collisions here
+	// while the frame still completes, and the daemon re-blits the whole rect
+	// at the next tick anyway.
 	_ = ioctl(fb.f.Fd(), mxcfbWaitForUpdateComplete, unsafe.Pointer(&wait))
 	return nil
 }

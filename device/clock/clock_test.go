@@ -173,6 +173,16 @@ func TestCellsLayout(t *testing.T) {
 			t.Errorf("cellsLayout sorted tops[%d] = %d, want %d", i, topSet[i], want[i])
 		}
 	}
+	// Order matters and is not covered by the sorted comparison above:
+	// character 0 is the lowest cell, character n-1 the top one.
+	for i, top := range []int{505, 400, 295, 190, 85} {
+		if int(cells[i].Top) != top {
+			t.Errorf("cellsLayout(%d).Top = %d, want %d (character 0 is lowest)", i, cells[i].Top, top)
+		}
+		if cells[i].Left != 87 || cells[i].Width != 150 || cells[i].Height != 105 {
+			t.Errorf("cellsLayout(%d) = %+v, want Left 87, 150 wide, 105 tall", i, cells[i])
+		}
+	}
 }
 
 func TestGlyphPanelPos(t *testing.T) {

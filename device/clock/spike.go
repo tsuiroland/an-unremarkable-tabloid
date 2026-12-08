@@ -123,6 +123,7 @@ func runSpike(fbPath string) int {
 		fmt.Printf("witness mode=%s value=%d x=%d y=%d w=%d h=%d errors=%d err=%v\n",
 			m.name, m.val, spikeX, bandY, spikeW, spikeH, errs, err)
 	}
-	fmt.Println("spike done")
+	fmt.Println("spike done — the witness bands stay on screen until the stock UI redraws")
+	fmt.Println("(systemctl start xochitl, or the next push, clears them)")
 	return 0
 }
