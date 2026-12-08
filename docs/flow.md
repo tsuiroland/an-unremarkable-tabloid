@@ -38,7 +38,7 @@ or is a transient `systemd-run` unit. xochitl (stock UI) is only stopped, never 
    maps the box through the rotation and writes `out/clock.json`; `clock-glyphs.png` is
    regenerated whenever the slot size or font changes.
 4. `device.py` connects with retries until the tablet's awake window (first 180 s after the
-   boundary, or while `hold` exists), then: `touch busy` → stop xochitl → upload
+   boundary, or while a `hold` younger than 10 minutes exists), then: `touch busy` → stop xochitl → upload
    `dashboard.png`, `clock.json`, `offset` (and the atlas when its hash changed) →
    `tabloid-show dashboard.png` (one GC16 update, ~2.5 s) → make sure the transient units
    sleep-loop and tabloid-clock are running → remove `busy`.
@@ -67,7 +67,10 @@ Exit on SIGTERM (transient unit stop). Never writes outside `/dev/fb0` and `/hom
 ## 4. Sleep loop (battery, unchanged tabloid behaviour)
 
 Awake window = first `awake_seconds` (180) after every `schedule.minutes` (1800) boundary of
-local time. Inside a window or while `hold`/fresh `busy` exists: stay awake. Otherwise arm the
+local time. Inside a window or while `hold`/fresh `busy` exists: stay awake. A `hold` is
+ignored once it is 10 minutes old (`held()` in `sleep-loop.sh` checks mtime < 600 s), so a
+daemon that stops touching it — or a host that crashed mid-maintenance — cannot keep the
+tablet awake forever. Otherwise arm the
 RTC (`/sys/class/rtc/rtc0/wakealarm`) for the next window and `echo mem > /sys/power/state`.
 A power-button wake keeps it awake 300 s. Wi-Fi is off in suspend; the framebuffer is kept.
 
