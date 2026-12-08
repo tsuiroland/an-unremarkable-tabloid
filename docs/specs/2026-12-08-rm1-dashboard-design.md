@@ -109,7 +109,9 @@ Host — tabloid plus our changes, one repo, one branch
    - `headlines()` takes `max_age_hours`; items are dated from `pubDate` (RSS),
      `published`/`updated` (Atom) or `publishDate` (Now News, epoch ms); older items are dropped.
    - New feed kind `{"kind": "nownews", "category": 119}` mapped to `{title, source, published}`.
-   - A dead feed is skipped; only if every feed fails does the section disappear.
+   - A feed that fails to load is dropped. A feed that loads but has nothing inside the window
+     keeps its section with one line, "Nothing in the past 3 h", so the column geometry never
+     changes (ruling 7 below).
 4. Clock geometry
    - `render.py` records the `#clock` bounding box with Playwright, maps it through the 90°
      rotation to panel coordinates and writes `out/clock.json` `{x, y, w, h, size}`; `device.py`
@@ -161,8 +163,9 @@ code structure of the daemon; test names.
 - A4 Tablet after `tablet setup` + push: page visible; `pidof tabloid-clock` > 0; the time on
   screen advances every minute (fb0 crop hash changes over 3 minutes); no full-page flash on a
   tick (observed).
-- A5 Unplug USB: within 2 minutes `hold` is gone and the tablet suspends (stops answering ping);
-  it answers again in the next :00/:30 window; plug back in → ticking resumes.
+- A5 Unplug USB: `hold` is gone within one daemon poll (≤ 60 s) and the tablet suspends by the
+  end of the current wake window (≤ 3 min, `awake_seconds` 180) — it then stops answering ping
+  until the next :00/:30 window; plug back in → ticking resumes.
 - A6 Reboot → `pidof xochitl` > 0; notebook file count equals the backup's.
 - A7 Battery %/h for both modes recorded in `docs/battery.md`.
 - A8 `systemctl --user list-timers` shows the next :00/:30; a manual `systemctl --user start
@@ -173,8 +176,49 @@ code structure of the daemon; test names.
 - Firmware 3.30 vs the author's 3.29.1.0: same kernel and ioctl path; `tablet setup` refuses
   unknown models; worst case a reboot.
 - A2 ghosting on the digits: 15-min regional GC16, tunable.
+- **A2 partial updates are not yet verified on this unit.** The constants are the kernel's
+  (`EPDC_WAVEFORM_MODE_A2 = 3`, `UPDATE_MODE_PARTIAL = 1`; GC16 = 2 matches tabloid-show), but
+  the first tablet task in the plan is a spike: blit a small rect with A2/PARTIAL over the
+  stock screen-less state and observe. Fallback order: DU (4), then regional GC16 (a flash in
+  the clock box only), then snapshot clock.
 - Feed drift (RTHK categories, Now API, Google News): guarded by A3; a dead feed is skipped.
 - Host asleep → no pushes; the clock keeps ticking, the page goes stale until the next push.
 - Two writers on `/dev/fb0`: the `busy` pause rule; worst case one garbled minute until the
   next blit.
-- CJK headline width: two-line clamp with ellipsis.
+
+## 9. Builder-check rulings (Qwen reader, 8 Dec 2026)
+
+Settled by me — the builder follows these without asking:
+
+1. Morning screen keeps its headlines: `data.py` fetches headlines for both `morning` and `day`
+   (the gate becomes `screen in ("morning", "day")`). Whether timed screens are used at all is
+   the user's call (§10, pending).
+2. `restore()` and `uninstall()` stop the `tabloid-clock` unit (`systemctl stop`, reset-failed)
+   and remove the binary, next to `tabloid-sleep` — otherwise the daemon would draw over the
+   stock UI after a restore.
+3. Clock format: 24-hour, zero-padded `HH:MM`. The atlas is rendered by Playwright from the
+   same CSS as `#clock` (Fraunces 700, 150 px), snapped to the 16 panel levels like the page;
+   the daemon clears the rect to white before every blit, so a push→tick handoff is invisible.
+4. `clock.json` `size` = the clock font size in px (150). `render.py` captures
+   `page.locator('#clock').bounding_box()` before the browser closes. The rotation mapping
+   handles `rotate` 0, 90, 180, 270 (90: `(y, W − x − w, h, w)`; 270: `(H − y − h, x, h, w)`).
+5. `tabloid-clock` is uploaded by `tablet setup`/`install()` next to `tabloid-show`; the
+   transient unit is started (idempotently) by `show()` after the first draw, like the sleep
+   loop. Nothing starts before the first push.
+6. Stale `hold` guard: `sleep-loop.sh` ignores `hold` older than 10 minutes (same `fresh()`
+   logic as `busy`); the daemon re-touches it every 30 s, a human re-touches during long
+   maintenance. A crashed daemon can no longer keep the tablet awake forever.
+7. Empty-in-window feeds keep their section with "Nothing in the past 3 h" (see §5.3).
+8. Tests: `pytest` in a `uv` dev dependency group, `tests/` package at the repo root, fixtures
+   under `tests/fixtures/` (RSS, Atom, Now News JSON, iCal); `device/size_check_test.go` is the
+   model for the Go side.
+9. Tablet address: `tablet.host` becomes an ordered list, USB first (`10.11.99.1`), then Wi-Fi
+   (`192.168.50.177`); `connect_when_awake` tries each per attempt. The Wi-Fi address must be
+   reserved on the router (user's call, §10).
+
+## 10. Open — the user's calls (asked 8 Dec 2026)
+
+- Timed screens: always the day layout, or keep morning/night screens?
+- Clock risk: spike A2 first with fallbacks (recommended), or go straight to regional GC16?
+- Tablet address: USB + Wi-Fi with a router reservation, Wi-Fi only, or USB only?
+- A5 wording as relaxed above, or change the sleep loop to suspend immediately on battery?
