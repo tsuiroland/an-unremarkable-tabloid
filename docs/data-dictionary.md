@@ -108,7 +108,7 @@ Windowing rule (ours): keep items with `published ≥ now − max_age_hours`, ne
 | Name | Where | Purpose |
 |---|---|---|
 | `tabloid-refresh.timer` / `.service` | host, `~/.config/systemd/user/` (ours) | `OnCalendar=*-*-* *:00/30:00` → `uv run tabloid push` |
-| sleep-loop transient unit (`SLEEP_UNIT` in device.py) | tablet, `systemd-run` | Deep sleep between windows |
+| `tabloid-sleep` transient unit (`SLEEP_UNIT` in device.py) | tablet, `systemd-run` | Deep sleep between windows |
 | `tabloid-clock` transient unit | tablet, `systemd-run` (ours) | Minute ticks on USB power |
 | `tabloid preview --demo` | host | Render without touching the tablet |
 | `tabloid push` | host | Render + show now |

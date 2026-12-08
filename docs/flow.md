@@ -16,7 +16,7 @@ uv run tabloid push   (unremarkable)                      tabloid-show        dr
   data.py  ── sources (Open-Meteo, iCal, RSS/JSON news)   tabloid-clock       minute ticks, A2 partials
   render.py ── HTML → Chromium → 16-grey PNG              sleep-loop.sh       deep sleep between windows
   device.py ── paramiko SSH ──────────────────────────►   offset, busy, hold control files
-                                                          transient units: <sleep unit>, tabloid-clock
+                                                          transient units: tabloid-sleep, tabloid-clock
 ```
 
 Nothing on the tablet survives a reboot: every program and unit lives under `/home/root/tabloid`
