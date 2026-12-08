@@ -15,6 +15,7 @@ import os
 import posixpath
 import re
 import shlex
+import sys
 import time
 from importlib import resources
 from pathlib import Path
@@ -204,7 +205,8 @@ class Tablet:
             "echo battery=$(cat $d/capacity)% && echo charging=$(cat $d/status) && break; done;"
             "echo wifi_ip=$(ip -4 -o addr show wlan0 2>/dev/null | awk '{print $4}');"
             "echo free_home=$(df -h /home | awk 'NR==2{print $4}');"
-            f"echo installed=$(test -x {self.remote_dir}/tabloid-show && echo yes || echo no);"
+            f"echo installed=$(test -x {self.remote_dir}/tabloid-show && "
+            f"test -x {self.remote_dir}/tabloid-clock && echo yes || echo no);"
             f"echo sleep_loop=$(systemctl is-active {SLEEP_UNIT});"
             f"echo clock=$(systemctl is-active {CLOCK_UNIT})"
         )
@@ -251,7 +253,10 @@ class Tablet:
 
     def show(self, png: bytes, extra: dict[str, bytes] | None = None) -> str:
         d = shlex.quote(self.remote_dir)
-        if self.run(f"test -x {d}/tabloid-show && echo yes", check=False).strip() != "yes":
+        # Both binaries must be present: an install made before the clock existed
+        # would otherwise never receive tabloid-clock, and start_clock() would fail.
+        if self.run(f"test -x {d}/tabloid-show && test -x {d}/tabloid-clock && echo yes",
+                    check=False).strip() != "yes":
             self.install()
         self.put(png, posixpath.join(self.remote_dir, "dashboard.png"))
         for name, data in (extra or {}).items():  # clock.json, the glyph atlas, ...
@@ -271,20 +276,26 @@ class Tablet:
                 "if systemctl is-active --quiet xochitl; then systemctl stop xochitl; sleep 2; fi; "
                 f"{draw}"
             ).strip()
-        self.start_clock()  # the daemon decides by power state whether to tick
         if self.sleep:
             self.start_sleeping()
         else:
             self.stop_sleeping()
+        # Last, and never fatal: the sleep loop must be managed even if the clock
+        # unit cannot start (e.g. systemd 259 pre-checks the executable).
+        self.start_clock()  # the daemon decides by power state whether to tick
         return out
 
     def start_clock(self) -> None:
-        """(Re)start the clock daemon as a transient unit: it disappears on reboot."""
+        """(Re)start the clock daemon as a transient unit: it disappears on reboot.
+        A failed start is logged, not raised — it must never abort a push."""
         if self.run(f"systemctl is-active {CLOCK_UNIT}", check=False).strip() == "active":
             return
         self.stop_clock()
         d = shlex.quote(self.remote_dir)
-        self.run(f"systemd-run --unit={CLOCK_UNIT} --collect {d}/tabloid-clock -dir {d}")
+        out = self.run(f"systemd-run --unit={CLOCK_UNIT} --collect {d}/tabloid-clock -dir {d} "
+                       f"2>&1 || echo __clock_start_failed__", check=False)
+        if "__clock_start_failed__" in out:
+            print(f"warning: clock not started: {out.strip()}", file=sys.stderr)
 
     def stop_clock(self) -> None:
         self.run(f"systemctl stop {CLOCK_UNIT} 2>/dev/null; systemctl reset-failed {CLOCK_UNIT} 2>/dev/null; true",

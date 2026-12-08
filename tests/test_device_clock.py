@@ -24,22 +24,37 @@ class FakeTablet(device.Tablet):
                           "remote_dir": "/home/root/tabloid", "sleep": True}}
         super().__init__(cfg, tmp_path)
         self.commands: list[str] = []          # every run() command, in order
-        self.puts: list[tuple[str, bytes]] = []  # (remote_name, bytes), in order
+        self.runs: list[tuple[str, bool]] = []  # (command, check flag), in order
+        self.puts: list[tuple[str, bytes, str]] = []  # (remote_name, bytes, mode), in order
         self.events: list[tuple[str, str]] = []  # unified ("run"/"put", label) log
-        self.is_active: dict[str, str] = {}    # unit -> "active"/"inactive"
+        self.is_active: dict[str, str] = {}    # unit -> "active"/"inactive"/"activating"/"failed"
+        self.installed = True                  # what the test -x gate should answer
+        self.clock_run_fails = False           # simulate systemd-run refusing to start the unit
 
     def run(self, command: str, check: bool = True, stdin: bytes | None = None) -> str:
         self.commands.append(command)
+        self.runs.append((command, check))
         self.events.append(("run", command))
-        if "tabloid-show && echo yes" in command:  # install() check: pretend installed
-            return "yes\n"
+        if "echo model=" in command:  # the info() probe script (checked first: it
+            return ("model=reMarkable 1\narch=armv7l\ninstalled=yes\nsleep_loop=inactive\n"
+                    "clock=active\n")  # also mentions soc0/machine and test -x)
+        if command.startswith("uname -m"):
+            return "armv7l\n"
+        if "soc0/machine" in command:
+            return "reMarkable 1\n"
+        if "test -x" in command and "tabloid-show" in command and "echo yes" in command:
+            return "yes\n" if self.installed else "no\n"
+        if "systemd-run" in command and "tabloid-clock" in command and self.clock_run_fails:
+            if check:
+                raise device.TabletError("systemd-run failed (simulated)")
+            return "simulated: Executable does not exist\n__clock_start_failed__\n"
         m = re.search(r"systemctl is-active (\S+)", command)
         if m:
             return self.is_active.get(m.group(1), "inactive") + "\n"
         return ""
 
     def put(self, data: bytes, remote: str, mode: str = "644") -> None:
-        self.puts.append((remote, data))
+        self.puts.append((remote, data, mode))
         self.events.append(("put", remote))
 
 
@@ -87,9 +102,9 @@ def test_show_uploads_extra_then_draws(tmp_path):
     t.show(b"\x89PNGpanel", extra)
 
     # the three uploads happen first, in order
-    assert t.puts[:3] == [("/home/root/tabloid/dashboard.png", b"\x89PNGpanel"),
-                          ("/home/root/tabloid/clock.json", b'{"x":100}'),
-                          ("/home/root/tabloid/clock-glyphs.png", b"\x89PNGglyphs")], \
+    assert t.puts[:3] == [("/home/root/tabloid/dashboard.png", b"\x89PNGpanel", "644"),
+                          ("/home/root/tabloid/clock.json", b'{"x":100}', "644"),
+                          ("/home/root/tabloid/clock-glyphs.png", b"\x89PNGglyphs", "644")], \
         f"unexpected puts: {t.puts}"
     # then the draw command, then the clock unit's systemd-run
     draw_i = next(i for i, (kind, label) in enumerate(t.events)
@@ -164,3 +179,126 @@ def test_cmd_push_passes_extra(tmp_path, monkeypatch):
     (out / "clock-glyphs.png").unlink()
     cli.cmd_push(a)
     assert captured["extra"] == {}, f"expected empty extra, got {captured.get('extra')}"
+
+
+# --- review fix pass: install gate, non-fatal clock start, hold before sleep ----
+
+def test_install_gate_requires_both_binaries(tmp_path):
+    """show()'s gate tests tabloid-show AND tabloid-clock; a stale install gets both."""
+    t = FakeTablet(tmp_path)
+    t.installed = False  # the test -x gate answers "no"
+    t.show(b"\x89PNGpanel")
+    gate = next(c for c in t.commands if "test -x" in c and "echo yes" in c)
+    assert "tabloid-show" in gate and "tabloid-clock" in gate, \
+        f"gate must test both binaries: {gate}"
+    names = [r for r, _, _ in t.puts]
+    assert "/home/root/tabloid/tabloid-show" in names, names
+    assert "/home/root/tabloid/tabloid-clock" in names, names
+
+
+def test_install_uploads_clock_binary_executable(tmp_path):
+    """install() uploads tabloid-clock with mode 755, next to tabloid-show."""
+    t = FakeTablet(tmp_path)
+    t.install()
+    modes = {r: m for r, _, m in t.puts}
+    assert modes.get("/home/root/tabloid/tabloid-show") == "755"
+    assert modes.get("/home/root/tabloid/tabloid-clock") == "755"
+
+
+def test_info_reports_clock_and_both_binaries(tmp_path):
+    """info() has a clock= field, and installed= is yes only when both binaries exist."""
+    t = FakeTablet(tmp_path)
+    info = t.info()
+    assert info.get("clock") == "active", info
+    script = next(c for c in t.commands if "echo model=" in c)
+    installed_part = script.split("echo installed=", 1)[1].split("echo sleep_loop=", 1)[0]
+    assert "tabloid-show" in installed_part and "tabloid-clock" in installed_part, \
+        f"installed= must test both binaries: {installed_part}"
+
+
+def test_start_clock_activating_and_failed_are_restarted(tmp_path):
+    """'activating' and 'failed' both go through stop + reset-failed + systemd-run."""
+    for state in ("activating", "failed"):
+        t = FakeTablet(tmp_path)
+        t.is_active["tabloid-clock"] = state
+        t.start_clock()
+        assert any("systemctl stop tabloid-clock" in c for c in t.commands), state
+        assert any("reset-failed tabloid-clock" in c for c in t.commands), state
+        assert any("systemd-run" in c and "tabloid-clock" in c for c in t.commands), state
+
+
+def test_start_clock_failure_does_not_abort_show(tmp_path, capsys):
+    """A failing systemd-run is a warning, not an exception; the sleep loop still starts."""
+    t = FakeTablet(tmp_path)
+    t.clock_run_fails = True
+    t.is_active["tabloid-clock"] = "inactive"
+    t.show(b"\x89PNGpanel")  # must not raise
+    assert any("systemd-run" in c and "tabloid-sleep" in c for c in t.commands), \
+        f"sleep loop must start even when the clock fails: {t.commands}"
+    assert "clock not started" in capsys.readouterr().err
+
+
+def test_push_survives_clock_start_failure(tmp_path, monkeypatch, capsys):
+    """cmd_push with a failing clock start: no exit, sleep loop started, busy removed."""
+    (tmp_path / "config.toml").write_text(
+        '[location]\nlatitude = 22.3\nlongitude = 114.2\ntimezone = "Asia/Hong_Kong"\n', "utf-8")
+
+    def fake_build(base, battery=None, at=None):
+        out = base / "out"
+        out.mkdir(exist_ok=True)
+        panel = out / "dashboard.png"
+        panel.write_bytes(b"\x89PNGpanel")
+        return panel, out / "preview.png"
+
+    t = FakeTablet(tmp_path)
+    t.clock_run_fails = True
+    t.is_active["tabloid-clock"] = "inactive"
+    monkeypatch.setattr(cli, "build", fake_build)
+    monkeypatch.setattr(device.Tablet, "connect_when_awake",
+                        lambda self, max_wait, say=None: None)
+    monkeypatch.setattr(device, "Tablet", lambda cfg, base: t)
+
+    cli.cmd_push(argparse.Namespace(dir=tmp_path))  # must not raise or sys.exit
+    assert any("systemd-run" in c and "tabloid-sleep" in c for c in t.commands), \
+        f"sleep loop must start: {t.commands}"
+    assert any("rm -f" in c and "busy" in c for c in t.commands), \
+        f"busy must be removed: {t.commands}"
+    assert "clock not started" in capsys.readouterr().err
+
+
+def test_cmd_push_single_file_extra(tmp_path, monkeypatch):
+    """With only ONE of the two clock files present, extra carries just that one."""
+    (tmp_path / "config.toml").write_text(
+        '[location]\nlatitude = 22.3\nlongitude = 114.2\ntimezone = "Asia/Hong_Kong"\n', "utf-8")
+
+    def fake_build(base, battery=None, at=None):
+        out = base / "out"
+        out.mkdir(exist_ok=True)
+        panel = out / "dashboard.png"
+        panel.write_bytes(b"\x89PNGpanel")
+        return panel, out / "preview.png"
+
+    monkeypatch.setattr(cli, "build", fake_build)
+    monkeypatch.setattr(device.Tablet, "connect_when_awake",
+                        lambda self, max_wait, say=None: None)
+    monkeypatch.setattr(device.Tablet, "busy", lambda self, on: None)
+    monkeypatch.setattr(device.Tablet, "battery", lambda self: None)
+    captured: dict = {}
+    monkeypatch.setattr(device.Tablet, "show",
+                        lambda self, png, extra=None: captured.update(extra=extra) or "ok")
+
+    out = tmp_path / "out"
+    out.mkdir(exist_ok=True)
+    (out / "clock.json").write_bytes(b'{"x":1}')  # glyphs deliberately absent
+    cli.cmd_push(argparse.Namespace(dir=tmp_path))
+    assert captured["extra"] == {"clock.json": b'{"x":1}'}, \
+        f"expected one-key extra, got {captured.get('extra')}"
+
+
+def test_hold_guard_before_deep_sleep():
+    """The re-check right before sleeping honours a hold re-touched by the daemon."""
+    text = SLEEP_LOOP.read_text("utf-8")
+    i = text.index("deep_sleep ||")
+    pre = text[:i]
+    assert re.search(r'held \|\| fresh "\$DIR/busy" && continue', pre), \
+        "the check before deep_sleep must be 'held || fresh busy'"

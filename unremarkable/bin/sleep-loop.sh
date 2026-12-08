@@ -53,7 +53,7 @@ while true; do
   wake=$(( EVERY - into ))
   echo 0 > "$RTC"
   echo "+$wake" > "$RTC"
-  fresh "$DIR/busy" && continue  # a push started just now
+  held || fresh "$DIR/busy" && continue  # a hold re-touched by the daemon, or a push
   target=$(( $(date +%s) + wake ))
   deep_sleep || sleep 30      # returns after waking (alarm or power button)
   if [ $(( target - $(date +%s) )) -gt 30 ]; then
