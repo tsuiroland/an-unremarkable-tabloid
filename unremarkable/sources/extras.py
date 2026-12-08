@@ -94,7 +94,10 @@ def _nownews(category: int, limit: int) -> list[dict[str, Any]]:
         published = None
         if isinstance(ts, (int, float)) and ts > 0:
             seconds = ts / 1000 if ts > 1e11 else ts  # > 1e11 means milliseconds
-            published = dt.datetime.fromtimestamp(seconds, dt.timezone.utc)
+            try:
+                published = dt.datetime.fromtimestamp(seconds, dt.timezone.utc)
+            except (OverflowError, OSError, ValueError):  # malformed timestamp -> undated, not fatal
+                published = None
         items.append({"title": (n.get("title") or "").strip(), "source": "Now 新聞",
                       "published": published})
     return items
@@ -119,7 +122,7 @@ def headlines(feeds: list[dict[str, Any] | str], per_feed: int = 4,
             if f.get("kind") == "nownews":
                 name = f.get("name") or "Now 新聞"
                 parsed = [(it["title"], it["source"], it["published"])
-                          for it in _nownews(int(f.get("category", 119)), per_feed)]
+                          for it in _nownews(int(f.get("category", 119)), max(20, per_feed))]
             else:
                 root = ET.fromstring(_get(f["url"]))
                 atom = "{http://www.w3.org/2005/Atom}"
@@ -138,8 +141,6 @@ def headlines(feeds: list[dict[str, Any] | str], per_feed: int = 4,
         items: list[dict[str, Any]] = []
         seen: list[set[str]] = []
         for title, source, published in parsed:
-            if len(items) >= per_feed:
-                break
             words = set(re.findall(r"\w{4,}", title.lower()))
             if not title or any(len(words & w) >= 0.5 * min(len(words), len(w)) for w in seen if w):
                 continue  # same story from another outlet
@@ -149,7 +150,7 @@ def headlines(feeds: list[dict[str, Any] | str], per_feed: int = 4,
             items.append({"title": title, "source": source, "published": published})
         if window is not None:
             items.sort(key=lambda it: it["published"], reverse=True)
-        out.append({"name": name, "items": items})
+        out.append({"name": name, "items": items[:per_feed]})
     if failed and not out:
         raise failed
     return out

@@ -1,5 +1,5 @@
 [
-  {"newsId": "n1", "title": "本港發現新型流感個案", "categoryName": "渦聞", "publishDate": 1796650200000},
-  {"newsId": "n3", "title": "天文台預測明日炎熱", "categoryName": "渦聞", "publishDate": 1796715000000},
-  {"newsId": "n2", "title": "機場客運量創單月新高", "categoryName": "渦聞", "publishDate": 1796718600000}
+  {"newsId": "n1", "title": "本港發現新型流感個案", "categoryName": "港聞", "publishDate": 1796650200000},
+  {"newsId": "n3", "title": "天文台預測明日炎熱", "categoryName": "港聞", "publishDate": 1796715000000},
+  {"newsId": "n2", "title": "機場客運量創單月新高", "categoryName": "港聞", "publishDate": 1796718600000}
 ]

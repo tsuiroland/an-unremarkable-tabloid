@@ -128,3 +128,72 @@ def test_malformed_date_is_undated(monkeypatch):
     out = extras.headlines(feed, now=NOW)
     assert len(out[0]["items"]) == 1
     assert out[0]["items"][0]["published"] is None
+
+
+def test_newest_first_before_cap(monkeypatch):
+    words = ["amber", "brisk", "cedar", "delta", "ember", "flint"]
+    dates = ["06:40:00", "06:50:00", "07:00:00", "07:10:00", "07:20:00", "07:30:00"]  # oldest first
+    items_xml = "".join(
+        f"<item><title>Hot {w} now</title><pubDate>Tue, 08 Dec 2026 {d} GMT</pubDate></item>"
+        for w, d in zip(words, dates))
+    xml = f'<?xml version="1.0"?><rss version="2.0"><channel><title>Cap</title>{items_xml}</channel></rss>'
+    monkeypatch.setattr(extras, "_get", lambda url, tries=2: xml.encode())
+    out = extras.headlines([{"name": "CNN", "url": GOOGLE}], per_feed=3, max_age_hours=3, now=NOW)
+    assert [it["title"] for it in out[0]["items"]] == ["Hot flint now", "Hot ember now", "Hot delta now"]
+
+
+def test_nownews_bad_timestamp_is_undated(monkeypatch):
+    data = [
+        {"newsId": "g1", "title": "Harbour ferry resumes service", "categoryName": "港聞",
+         "publishDate": 1796718600000},
+        {"newsId": "b1", "title": "Bad stamp story", "categoryName": "港聞", "publishDate": 1e300},
+        {"newsId": "g2", "title": "Market opens higher", "categoryName": "港聞",
+         "publishDate": 1796715000000},
+    ]
+    monkeypatch.setattr(extras, "get_json", lambda url, params=None, headers=None: data)
+    feed = {"kind": "nownews", "name": "Now 新聞", "category": 119}
+    out = extras.headlines([feed], max_age_hours=3, now=NOW)
+    assert len(out) == 1  # the feed survives the bad timestamp
+    assert [it["title"] for it in out[0]["items"]] == ["Harbour ferry resumes service",
+                                                       "Market opens higher"]
+    out = extras.headlines([feed], now=NOW)  # no window: the bad item is kept, undated
+    assert len(out[0]["items"]) == 3
+    assert sum(1 for it in out[0]["items"] if it["published"] is None) == 1
+
+
+def test_nownews_fetches_larger_page(monkeypatch):
+    seen = {}
+
+    def stub(url, params=None, headers=None):
+        seen.update(params or {})
+        return []
+
+    monkeypatch.setattr(extras, "get_json", stub)
+    extras.headlines([{"kind": "nownews", "name": "Now 新聞", "category": 119}],
+                     per_feed=10, max_age_hours=3, now=NOW)
+    assert seen == {"category": 119, "pageNo": 1, "pageSize": 20}
+
+
+def test_epoch_seconds_and_naive_dates(monkeypatch):
+    data = [
+        {"newsId": "s1", "title": "Seconds epoch story", "categoryName": "港聞", "publishDate": 1796718600},
+        {"newsId": "m1", "title": "Millis epoch value", "categoryName": "港聞", "publishDate": 1796718600000},
+    ]
+    monkeypatch.setattr(extras, "get_json", lambda url, params=None, headers=None: data)
+    out = extras.headlines([{"kind": "nownews", "name": "Now 新聞", "category": 119}],
+                           max_age_hours=3, now=NOW)
+    by_title = {it["title"]: it["published"] for it in out[0]["items"]}
+    utc = dt.timezone.utc
+    assert by_title["Seconds epoch story"] == by_title["Millis epoch value"]
+    assert by_title["Seconds epoch story"] == dt.datetime(2026, 12, 8, 8, 30, tzinfo=utc)
+
+    atom_xml = ('<?xml version="1.0" encoding="UTF-8"?>'
+                '<feed xmlns="http://www.w3.org/2005/Atom"><title>Naive feed</title>'
+                "<entry><title>Naive updated entry</title>"
+                "<updated>2026-12-08T09:10:00</updated></entry></feed>")
+    monkeypatch.setattr(extras, "_get", lambda url, tries=2: atom_xml.encode())
+    out = extras.headlines([{"name": "Naive", "url": "https://example.com/feed.atom"}],
+                           max_age_hours=3, now=NOW)
+    it = out[0]["items"][0]
+    assert it["published"].tzinfo == utc  # naive treated as UTC, still aware
+    assert it["published"] == dt.datetime(2026, 12, 8, 9, 10, tzinfo=utc)
