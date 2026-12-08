@@ -32,7 +32,7 @@ def ev(title: str, time: str) -> dict:
 def stubs(monkeypatch):
     """Patch every source collect() reaches for; return (calls, state)."""
     calls = {"headlines": 0, "comic": 0, "calendar": 0}
-    state = {"screen": "day", "cal": None}
+    state = {"screen": "day", "cal": None, "comic_now": None, "headlines_now": None}
 
     monkeypatch.setattr(data, "weather", lambda cfg: {"tz": "Asia/Hong_Kong"})
     monkeypatch.setattr(data, "air_quality", lambda cfg, env=None: None)
@@ -41,10 +41,12 @@ def stubs(monkeypatch):
 
     def fake_headlines(feeds, per_feed=4, max_age_hours=None, now=None):
         calls["headlines"] += 1
+        state["headlines_now"] = now
         return []
 
     def fake_for_page(cfg, now, base, fetch=None):
         calls["comic"] += 1
+        state["comic_now"] = now
         return None
 
     def fake_calendar(cfg, tz, today, span=None):
@@ -69,7 +71,7 @@ def stubs(monkeypatch):
 
 def test_context_has_month_comic_headlines(tmp_path, stubs):
     calls, state = stubs
-    ctx = data.collect(make_cfg(), tmp_path)
+    ctx = data.collect(make_cfg(), tmp_path, at=dt.time(17, 30))
     # The month view is always present, straight from month_grid().
     assert ctx["month"]["weeks"]  # KeyError 'month' before Task 6
     assert ctx["month"]["name"]
@@ -81,9 +83,14 @@ def test_context_has_month_comic_headlines(tmp_path, stubs):
     assert ctx["xkcd"] is None
     assert ctx["onthisday"] is None
     assert ctx["glance"] is None
-    # The comic runs on every screen; headlines run on the day screen (ruling 1).
+    # The comic runs on every screen; headlines run on the day screen
+    # (ledger ruling 8 Dec 2026, progress.md: morning/day/night).
     assert calls["comic"] == 1
     assert calls["headlines"] == 1
+    # The --at-adjusted now reaches every fetch, unchanged.
+    assert ctx["now"].hour == 17 and ctx["now"].minute == 30
+    assert state["comic_now"] == ctx["now"]
+    assert state["headlines_now"] == ctx["now"]
 
 
 def test_night_lists_tomorrow(tmp_path, stubs):
@@ -101,6 +108,7 @@ def test_night_lists_tomorrow(tmp_path, stubs):
     assert ctx["list_events"] == [t1, t2]  # tomorrow, from by_day
     # The other day (today, filtered) contributes the one-line summary.
     assert ctx["other_line"] == [{"time": "9 PM", "title": "Late call"}]
+    assert calls["headlines"] == 1  # night is inside the gate too
 
 
 def test_month_survives_calendar_failure(tmp_path, stubs):
@@ -120,6 +128,19 @@ def test_month_survives_calendar_failure(tmp_path, stubs):
     assert ctx["other_line"] == []
 
 
+def test_month_survives_bad_calendar_config(tmp_path, stubs):
+    # A malformed [calendar] config (non-ISO holiday, non-int week_start) must
+    # degrade like every other source — an empty grid plus a problems note —
+    # instead of crashing the whole render.
+    for bad in ({"holidays": ["not-a-date"]}, {"week_start": "sunday"}):
+        cfg = config.merge(config.DEFAULTS, {"calendar": bad})
+        ctx = data.collect(cfg, tmp_path)
+        assert ctx["month"]["weeks"]  # a full grid, just without dots/holidays
+        assert all(len(row) == 7 for row in ctx["month"]["weeks"])
+        assert any("Calendar" in p for p in ctx["problems"]), bad
+        assert ctx["list_day"] == "today"  # the rest of collect still runs
+
+
 def test_headlines_not_fetched_on_lowbattery(tmp_path, stubs):
     calls, state = stubs
     state["screen"] = "lowbattery"
@@ -130,22 +151,36 @@ def test_headlines_not_fetched_on_lowbattery(tmp_path, stubs):
     assert calls["comic"] == 1  # the comic still runs on every screen
 
 
+def test_headlines_fetched_on_morning(tmp_path, stubs):
+    calls, state = stubs
+    state["screen"] = "morning"
+    ctx = data.collect(make_cfg(), tmp_path)
+    assert ctx["screen"] == "morning"
+    assert calls["headlines"] == 1  # morning is inside the gate (ledger ruling)
+    assert ctx["headlines"] == []
+    assert calls["comic"] == 1
+
+
 def test_today_list_is_filtered_upcoming(tmp_path, stubs):
     calls, state = stubs
-    a, b, c = ev("Standup", "9 AM"), ev("Sync", "1 PM"), ev("Past meeting", "7 AM")
+    a, b = ev("Standup", "9 AM"), ev("Sync", "1 PM")
+    c = ev("Past meeting", "7 AM")  # already over: dots only, never listed
+    d, e = ev("Retro", "3 PM"), ev("Demo", "5 PM")
+    five = [a, b, d, e, ev("Late sync", "8 PM")]  # five upcoming events today
 
     def cal_fn(today):
         # calendar['today'] is the filtered list (c is already over); by_day
         # keeps every event for the month dots (ruling, 8 Dec 2026).
-        return {"today": [a, b], "upcoming": [], "errors": [],
-                "by_day": {today: [a, b, c]}}
+        return {"today": five, "upcoming": [], "errors": [],
+                "by_day": {today: five + [c]}}
 
     state["cal"] = cal_fn
     ctx = data.collect(make_cfg(), tmp_path)  # default screen: day
     assert ctx["list_day"] == "today"
-    assert ctx["list_events"] == [a, b]
+    assert len(ctx["list_events"]) == 4  # the list is capped at four
+    assert ctx["list_events"] == five[:4]
     dots = [cell for row in ctx["month"]["weeks"] for cell in row if cell["today"]][0]
-    assert dots["events"] == 3
+    assert dots["events"] == 6  # by_day keeps all six, dots are uncapped
 
 
 def test_other_line_tomorrow(tmp_path, stubs):

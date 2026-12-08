@@ -378,7 +378,9 @@ def collect(cfg: dict[str, Any], base: Path, battery: dict[str, Any] | None = No
     # Task 6: xkcd, on-this-day and the glance panel are retired — the keys
     # stay in the context (as None) so templates keep rendering, but nothing
     # fetches them any more. The daily comic runs on every screen; headlines
-    # run on morning/day/night (ruling 1, spec §9) and never on lowbattery.
+    # per ledger ruling 8 Dec 2026 (progress.md): morning/day/night, never
+    # lowbattery. (Spec §9 ruling 1 covered morning+day only; the ledger
+    # ruling supersedes it.)
     ctx["xkcd"] = ctx["onthisday"] = ctx["glance"] = None
     soft("comic", "Comic", comic.for_page, cfg, now, base)
     if cfg["headlines"].get("enabled") and screen in ("morning", "day", "night"):
@@ -406,8 +408,14 @@ def collect(cfg: dict[str, Any], base: Path, battery: dict[str, Any] | None = No
     # and survives a dead calendar with an empty grid.
     cal = ctx["calendar"]
     cal_cfg = cfg.get("calendar", {})
-    ctx["month"] = month_grid(cal["by_day"] if cal else {}, now.year, now.month, now.date(),
-                              int(cal_cfg.get("week_start", 6)), cal_cfg.get("holidays", []))
+    try:
+        ctx["month"] = month_grid(cal["by_day"] if cal else {}, now.year, now.month, now.date(),
+                                  int(cal_cfg.get("week_start", 6)), cal_cfg.get("holidays", []))
+    except (ValueError, TypeError, KeyError) as e:  # noqa: BLE001 - a malformed
+        # [calendar] config (bad holiday string, non-int week_start) degrades
+        # like every other source: an empty grid plus a problems note.
+        ctx["month"] = month_grid({}, now.year, now.month, now.date())
+        ctx["problems"].append(f"Calendar config unreadable ({type(e).__name__})")
 
     # The list under the grid: today's filtered events (calendar['today'] drops
     # what is already over — orchestrator ruling, 8 Dec 2026) on morning/day,
