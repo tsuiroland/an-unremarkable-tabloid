@@ -341,6 +341,14 @@ def glance(cfg: dict[str, Any], now: dt.datetime, ctx: dict[str, Any]) -> dict[s
     }
 
 
+def at_time(now: dt.datetime, at: dt.time | None) -> dt.datetime:
+    """`--at HH:MM` pretends it is HH:MM:00.000 — never HH:MM plus whatever
+    second the preview happened to run at (screen picks and windows care)."""
+    if at is None:
+        return now
+    return now.replace(hour=at.hour, minute=at.minute, second=0, microsecond=0)
+
+
 def collect(cfg: dict[str, Any], base: Path, battery: dict[str, Any] | None = None,
             at: dt.time | None = None) -> dict[str, Any]:
     """Gather everything for one render. `battery` comes from the tablet; `at`
@@ -362,8 +370,7 @@ def collect(cfg: dict[str, Any], base: Path, battery: dict[str, Any] | None = No
         tz_name = cfg["location"].get("timezone", "auto")
         tz = ZoneInfo(tz_name) if tz_name != "auto" else dt.datetime.now().astimezone().tzinfo
     now = dt.datetime.now(tz)
-    if at:
-        now = now.replace(hour=at.hour, minute=at.minute)
+    now = at_time(now, at)
     ctx["now"] = now
     ctx["updated"] = fmt_time(now)
     ctx["battery"] = battery if cfg["battery"].get("show", True) else None

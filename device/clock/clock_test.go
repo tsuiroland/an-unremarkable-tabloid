@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"image"
 	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -331,5 +334,60 @@ func TestBinaryThreshold(t *testing.T) {
 	got = blitOut.GrayAt(cw/2, ch/2).Y
 	if got != 255 {
 		t.Errorf("binary threshold: grey 128 should map to white (255), got %d", got)
+	}
+}
+
+func TestReloadRetriesAfterABadClockJSON(t *testing.T) {
+	dir := t.TempDir()
+	// A tiny valid atlas: 11 cells of 4x6 white pixels.
+	af, err := os.Create(filepath.Join(dir, "clock-glyphs.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(af, image.NewGray(image.Rect(0, 0, 44, 6))); err != nil {
+		t.Fatal(err)
+	}
+	af.Close()
+
+	d := &daemon{dir: dir} // no framebuffer: reload() falls back to the rM1 screen size
+	write := func(body string, mtime time.Time) {
+		p := filepath.Join(dir, "clock.json")
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	valid := `{"x":1,"y":2,"w":6,"h":20,"size":6,"cw":4,"ch":6,"waveform":"A2"}`
+	t0 := time.Now().Add(-time.Hour)
+	write(valid, t0)
+	d.reload()
+	if d.cfg.Waveform != "A2" {
+		t.Fatalf("valid clock.json not loaded: %+v", d.cfg)
+	}
+
+	// A corrupt file with a new mtime: a push that died between uploading
+	// clock.json and the atlas, or a truncated write.
+	write(`{"x":1,`, t0.Add(2*time.Second))
+	d.reload()
+	if d.cfg != (clockCfg{}) {
+		t.Fatalf("a corrupt clock.json must drop the clock, got %+v", d.cfg)
+	}
+	if !time.Now().Before(d.retryAt) {
+		t.Fatal("a failed load must schedule a retry")
+	}
+	write(valid, t0.Add(4*time.Second))
+	d.reload() // too soon: not retried yet
+	if d.cfg != (clockCfg{}) {
+		t.Fatalf("retried before retryAt: %+v", d.cfg)
+	}
+	d.retryAt = time.Time{}
+	d.reload()
+	if d.cfg.Waveform != "A2" {
+		t.Fatalf("no retry after a transiently corrupt clock.json: %+v", d.cfg)
+	}
+	if d.retryW != 0 {
+		t.Fatalf("a successful load must reset the backoff, got %v", d.retryW)
 	}
 }

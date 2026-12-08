@@ -139,14 +139,21 @@ def headlines(feeds: list[dict[str, Any] | str], per_feed: int = 4,
             failed = e
             continue
         items: list[dict[str, Any]] = []
-        seen: list[set[str]] = []
+        seen: list[set[str]] = []      # word sets of the kept stories (non-empty only)
+        titles: set[str] = set()       # exact repeats are always dropped
         for title, source, published in parsed:
+            if not title or title in titles:
+                continue
             words = set(re.findall(r"\w{4,}", title.lower()))
-            if not title or any(len(words & w) >= 0.5 * min(len(words), len(w)) for w in seen if w):
+            # A title without a run of 4+ word characters (short Chinese
+            # headlines) has nothing to compare: it is never a duplicate.
+            if words and any(len(words & w) >= 0.5 * min(len(words), len(w)) for w in seen):
                 continue  # same story from another outlet
             if window is not None and (published is None or published < window):
                 continue  # outside the window, or undated: never shown as fresh
-            seen.append(words)
+            titles.add(title)
+            if words:
+                seen.append(words)
             items.append({"title": title, "source": source, "published": published})
         if window is not None:
             items.sort(key=lambda it: it["published"], reverse=True)

@@ -24,11 +24,12 @@ Built from source on 2026-12-09 from `device/clock/` (package `main` of module
 - Toolchain: `go version go1.27.4 linux/amd64` (mise)
 - Build command (from `device/`):
   `GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o ../unremarkable/bin/tabloid-clock-armv7 ./clock`
-- sha256 (shipped now — rebuilt 2026-12-09 after the review: bounds-checked
-  `WriteRect`, tick timing in the journal):
-  `0e2b66e0d4fedb2a4e427cf1fa4ea6d69b59c99af69d6c0a0424f1b442861736`
-- sha256 (replaced, first build of 2026-12-09):
-  `5374bc9cc72118b2d3b05bada7ffb10be1bb645af9a5b754d8e689841fa35dda`
+- sha256 (shipped now — rebuilt 2026-12-09 after the final review: a failed load is
+  retried with backoff, the clean timer restarts with every new page, a missing offset
+  file is logged):
+  `811f58b0474d4ea150f46213332a29ea461cd712eb1981bd38e5cfb3f0199438`
+- sha256 (replaced, earlier builds of 2026-12-09): `0e2b66e0d4fedb2a4e427cf1fa4ea6d69b59c99af69d6c0a0424f1b442861736`
+  (after the Task 10 review) and `5374bc9cc72118b2d3b05bada7ffb10be1bb645af9a5b754d8e689841fa35dda` (first)
 - `file`: `ELF 32-bit LSB executable, ARM, EABI5 version 1 (SYSV), statically linked, stripped`
 
 ## tabloid-show-armv7 — rebuilt 2026-12-09 after the `epdc` package split
@@ -38,7 +39,8 @@ and EPDC ioctls (shared with the clock daemon). CLI unchanged.
 
 - Build command (from `device/`):
   `GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o ../unremarkable/bin/tabloid-show-armv7 .`
-- sha256 (shipped now — rebuilt 2026-12-09 after the review, same command):
-  `b6af5b1dc16fd01fe3e6bda5817a66c073098a34f293e38cd1534e7ad7366f91`
-- sha256 (replaced, first build after the split): `33c001c4fd1379f08a2b94f84da3362de94e2faf5f7fb4ed98a4502046cb71e2`
+- sha256 (shipped now — rebuilt 2026-12-09 with the final clock daemon, same command):
+  `4f9d50103ac2a193095a1c424fb32801e5b82ff457b5f63e078567ce194ed110`
+- sha256 (replaced, earlier builds): `b6af5b1dc16fd01fe3e6bda5817a66c073098a34f293e38cd1534e7ad7366f91`
+  (after the Task 10 review) and `33c001c4fd1379f08a2b94f84da3362de94e2faf5f7fb4ed98a4502046cb71e2` (after the split)
 - sha256 (replaced, from 2026-12-08): `0cd2898321fa2ae5ecec3fa8c6b88d1ba5fbe6370f9cb35323ac80f975b2b01e`

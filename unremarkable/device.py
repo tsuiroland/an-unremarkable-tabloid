@@ -272,6 +272,16 @@ class Tablet:
                 "if [ $rc -ne 0 ] && [ $was = 1 ]; then systemctl start xochitl; fi; exit $rc"
             ).strip()
         else:
+            # A tablet-side watchdog makes the stop/draw sequence safe even if this
+            # SSH session dies in between (Wi-Fi drop, the host process killed):
+            # 180 s later, if neither the stock UI nor one of our units is running,
+            # xochitl comes back instead of a frozen screen.
+            self.run(
+                "nohup sh -c 'sleep 180; systemctl is-active --quiet xochitl || "
+                f"systemctl is-active --quiet {SLEEP_UNIT} || "
+                f"systemctl is-active --quiet {CLOCK_UNIT} || "
+                "systemctl start xochitl' >/dev/null 2>&1 &",
+                check=False)
             # Same guard as the rM2 path: a failed draw must not leave a frozen
             # screen with xochitl stopped.
             out = self.run(

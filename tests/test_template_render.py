@@ -243,8 +243,5 @@ def test_hourly_strip_labels_do_not_wrap(tmp_path):
     out = run_preview(tmp_path, "09:00")
     page = (out / "dashboard.html").read_text()
     labels = re.findall(r'<div class="t">([^<]*)</div>', page)
-    if not labels:  # weather unavailable -> no strip rendered
-        assert "weather" not in page.lower() or True
-        return
-    assert labels, "hourly strip missing although weather rendered"
+    assert labels, f"hourly strip missing although weather is fetched live: {page.count('Weather unavailable')} problems"
     assert all(re.fullmatch(r"\d{2}", lab) for lab in labels), labels

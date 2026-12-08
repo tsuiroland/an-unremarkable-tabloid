@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import plistlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -148,7 +149,9 @@ def install(base: Path, minutes: int) -> str:
             subprocess.run(["systemctl", "--user", "restart", f"{UNIT}.timer"], capture_output=True)
             return (f"Installed systemd user timer {UNIT}.timer — next fire: "
                     f"{_fire_rule(minutes)} (see `systemctl --user list-timers {UNIT}.timer`)")
-    line = f"*/{minutes} * * * * cd {base} && {subprocess.list2cmdline(cmd)} >> {base}/logs/tabloid.log 2>&1"
+    line = (f"*/{minutes} * * * * cd {shlex.quote(str(base))} && "
+            f"{' '.join(shlex.quote(str(a)) for a in cmd)} "
+            f">> {shlex.quote(str(base / 'logs' / 'tabloid.log'))} 2>&1")
     return "Add this line with `crontab -e` (plus an @reboot line if you like):\n" + line
 
 

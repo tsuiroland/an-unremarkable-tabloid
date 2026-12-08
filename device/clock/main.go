@@ -239,10 +239,20 @@ type daemon struct {
 	cfg     clockCfg
 	atlas   *image.Gray
 	offset  int
-	cfgMod  time.Time // mtime of the clock.json loaded
-	drawn   time.Time // local minute last drawn
-	touched time.Time // last hold touch
-	cleaned time.Time // last GC16 clean
+	cfgMod  time.Time     // mtime of the clock.json loaded
+	drawn   time.Time     // local minute last drawn
+	touched time.Time     // last hold touch
+	cleaned time.Time     // last GC16 clean
+	retryAt time.Time     // a failed load is not retried before this instant
+	retryW  time.Duration // backoff between failed loads (doubles to 10 min)
+}
+
+// screen is the framebuffer geometry; without one (tests) the rM1 panel.
+func (d *daemon) screen() epdc.Screen {
+	if d.fb != nil {
+		return d.fb.Info()
+	}
+	return epdc.Screen{Xres: 1404, Yres: 1872, XresVirtual: 1408, Bpp: 16, LineLength: 2816}
 }
 
 func (d *daemon) path(name string) string { return filepath.Join(d.dir, name) }
@@ -271,28 +281,38 @@ func fileMtime(path string) time.Time {
 	return st.ModTime()
 }
 
-func readOffset(path string) int {
+func readOffset(path string) (int, bool) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return 0
+		return 0, false
 	}
 	n, err := strconv.Atoi(strings.TrimSpace(string(data)))
 	if err != nil {
-		return 0
+		return 0, false
 	}
-	return n
+	return n, true
 }
 
 // reload loads clock.json and the atlas when clock.json's mtime changes. A
-// broken file is logged once (per change) and leaves the daemon idle.
+// broken file drops the clock and is retried with backoff (10 s, doubling up
+// to 10 min): a push that died between uploading clock.json and the atlas must
+// not leave the tablet without a clock until the next push.
 func (d *daemon) reload() {
+	now := time.Now()
+	if now.Before(d.retryAt) {
+		return
+	}
 	path := d.path("clock.json")
 	mod := fileMtime(path)
 	if mod.IsZero() || mod.Equal(d.cfgMod) {
 		return
 	}
 	d.cfgMod = mod
-	d.offset = readOffset(d.path("offset"))
+	var ok bool
+	if d.offset, ok = readOffset(d.path("offset")); !ok {
+		d.offset = 0
+		log.Printf("offset file missing or unreadable: showing UTC until the next push")
+	}
 	cfg, err := parseClockJSON(readFileOr(path))
 	if err == nil {
 		var atlas *image.Gray
@@ -302,7 +322,7 @@ func (d *daemon) reload() {
 				atlas.Bounds().Dx(), atlas.Bounds().Dy(), cfg.CW, cfg.CH)
 		}
 		if err == nil {
-			scr := d.fb.Info()
+			scr := d.screen()
 			if cfg.X+cfg.W > int(scr.Xres) || cfg.Y+cfg.H > int(scr.Yres) {
 				err = fmt.Errorf("rect %d,%d %dx%d outside the %dx%d screen",
 					cfg.X, cfg.Y, cfg.W, cfg.H, scr.Xres, scr.Yres)
@@ -311,13 +331,24 @@ func (d *daemon) reload() {
 		if err == nil {
 			d.cfg, d.atlas = cfg, atlas
 			d.drawn = time.Time{} // force a redraw with the new geometry
+			// The push that wrote this file also redrew the page with a full
+			// GC16: no regional clean is due yet.
+			d.cleaned = now
+			d.retryAt, d.retryW = time.Time{}, time.Duration(0)
 			log.Printf("loaded clock.json: rect %d,%d %dx%d cell %dx%d %s (offset %d)",
 				cfg.X, cfg.Y, cfg.W, cfg.H, cfg.CW, cfg.CH, cfg.Waveform, d.offset)
 			return
 		}
 	}
 	d.cfg = clockCfg{}
-	log.Printf("clock unusable, idling until it changes: %v", err)
+	d.cfgMod = time.Time{} // the same mtime must be re-read on the retry
+	if d.retryW == 0 {
+		d.retryW = 10 * time.Second
+	} else if d.retryW *= 2; d.retryW > 10*time.Minute {
+		d.retryW = 10 * time.Minute
+	}
+	d.retryAt = now.Add(d.retryW)
+	log.Printf("clock unusable, retrying in %s: %v", d.retryW, err)
 }
 
 func readFileOr(path string) []byte {
