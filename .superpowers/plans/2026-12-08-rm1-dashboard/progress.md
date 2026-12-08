@@ -28,6 +28,10 @@ two worktrees — fast-forward into rm1-dashboard at finish — cost if wrong: o
 
 ## Progress
 
+Task 2: complete (commits ee13e92..2dcf836, tests: `uv run pytest -q` -> 2 passed; review: approve). Deferred minors: tests/test_config.py has PEP8 blank lines the plan snippet lacked (cosmetic); docs/config.example.toml repeats week_start = 6 which equals the default (intentional: full example).
+
+Task 3: implemented in 36c5592 (RED observed: TypeError unexpected keyword 'max_age_hours', all 9 failing; GREEN: `uv run pytest -q` -> 11 passed; orchestrator re-ran: 11 passed, clean, pushed). Child's own first implementation had a bug (RSS pubDate never parsed because the Atom namespace string is always truthy) caught by its tests and fixed before commit. Ruling: nownews fixture order NOW-20h, NOW-2h, NOW-1h (oldest first) — the brief's order was self-contradictory, the plan's "oldest first" wins — cost if wrong: none (fixture only). Review pending.
+
 RESUMED 2026-12-08 21:17 HKT: Qwen endpoint up (HTTP 401); fresh reviewer for Task 1 and fresh
 implementer for Task 2 dispatched.
 
