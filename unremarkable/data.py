@@ -339,7 +339,7 @@ def collect(cfg: dict[str, Any], base: Path, battery: dict[str, Any] | None = No
     pretends it's that time of day (for previewing the timed screens)."""
     from unremarkable import screens
     from unremarkable.device import load_env
-    from unremarkable.sources import extras
+    from unremarkable.sources import comic, extras
     from unremarkable.sources.sports import sports
     from unremarkable.sources.ticktick import tasks
 
@@ -369,13 +369,17 @@ def collect(cfg: dict[str, Any], base: Path, battery: dict[str, Any] | None = No
             ctx[key] = None
             ctx["problems"].append(f"{label} unavailable ({type(e).__name__})")
 
-    ctx["xkcd"] = ctx["onthisday"] = ctx["headlines"] = None
-    if cfg["xkcd"].get("enabled") and screen in ("morning", "night"):
-        soft("xkcd", "XKCD", extras.xkcd)
-    if cfg["onthisday"].get("enabled") and screen == "night":
-        soft("onthisday", "On this day", extras.on_this_day, now.date(), int(cfg["onthisday"]["items"]))
-    if cfg["headlines"].get("enabled") and cfg["headlines"].get("feeds") and screen == "morning":
-        soft("headlines", "Headlines", extras.headlines, cfg["headlines"]["feeds"], int(cfg["headlines"]["per_feed"]))
+    # Task 6: xkcd, on-this-day and the glance panel are retired — the keys
+    # stay in the context (as None) so templates keep rendering, but nothing
+    # fetches them any more. The daily comic runs on every screen; headlines
+    # run on morning/day/night (ruling 1, spec §9) and never on lowbattery.
+    ctx["xkcd"] = ctx["onthisday"] = ctx["glance"] = None
+    soft("comic", "Comic", comic.for_page, cfg, now, base)
+    if cfg["headlines"].get("enabled") and screen in ("morning", "day", "night"):
+        soft("headlines", "Headlines", extras.headlines, cfg["headlines"]["feeds"],
+             int(cfg["headlines"]["per_feed"]), int(cfg["headlines"].get("max_age_hours", 3)), now)
+    else:
+        ctx["headlines"] = None
 
     if cfg.get("air_quality", {}).get("enabled", True):
         try:
@@ -390,6 +394,29 @@ def collect(cfg: dict[str, Any], base: Path, battery: dict[str, Any] | None = No
         ctx["problems"].append(f"Calendar unavailable ({type(e).__name__})")
     if ctx["calendar"] and ctx["calendar"]["errors"]:
         ctx["problems"].append("A calendar feed could not be read")
+
+    # Task 6: the month view is built from the calendar's by_day index — every
+    # event in the fetch span, so the dots never vanish as the day advances —
+    # and survives a dead calendar with an empty grid.
+    cal = ctx["calendar"]
+    cal_cfg = cfg.get("calendar", {})
+    ctx["month"] = month_grid(cal["by_day"] if cal else {}, now.year, now.month, now.date(),
+                              int(cal_cfg.get("week_start", 6)), cal_cfg.get("holidays", []))
+
+    # The list under the grid: today's filtered events (calendar['today'] drops
+    # what is already over — orchestrator ruling, 8 Dec 2026) on morning/day,
+    # tomorrow's events from by_day on night. other_line summarises the other
+    # day: its first two events as {time, title}. No calendar -> both empty.
+    list_day = "tomorrow" if screen == "night" else "today"
+    tomorrow = now.date() + dt.timedelta(days=1)
+    if cal:
+        listed = cal["today"] if list_day == "today" else cal["by_day"].get(tomorrow, [])
+        other_day = cal["by_day"].get(tomorrow, []) if list_day == "today" else cal["today"]
+    else:
+        listed, other_day = [], []
+    ctx["list_day"] = list_day
+    ctx["list_events"] = (listed or [])[:4]
+    ctx["other_line"] = [{"time": e["time"], "title": e["title"]} for e in (other_day or [])[:2]]
 
     try:
         ctx["sports"] = sports(cfg, tz)
@@ -407,8 +434,6 @@ def collect(cfg: dict[str, Any], base: Path, battery: dict[str, Any] | None = No
     today = now.date()
     ctx["due_today"] = [i for i in items if i["due"] and i["due"].date() <= today]
     ctx["due_tomorrow"] = [i for i in items if i["due"] and i["due"].date() <= today + dt.timedelta(days=1)]
-
-    ctx["glance"] = glance(cfg, now, ctx) if cfg["glance"].get("enabled") and screen == "day" else None
 
     n = cfg.get("notes", {})
     ctx["notes_title"] = n.get("title", "Notes")
