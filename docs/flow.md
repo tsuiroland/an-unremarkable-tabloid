@@ -42,6 +42,9 @@ or is a transient `systemd-run` unit. xochitl (stock UI) is only stopped, never 
    `dashboard.png`, `clock.json`, `offset` (and the atlas when its hash changed) →
    `tabloid-show dashboard.png` (one GC16 update, ~2.5 s) → make sure the transient units
    sleep-loop and tabloid-clock are running → remove `busy`.
+   Before xochitl is stopped, a detached watchdog is armed on the tablet itself: 180 s
+   later it starts xochitl again if neither the stock UI nor one of our units is running,
+   so a push whose SSH session dies mid-way cannot leave a frozen screen.
 5. Tablet, USB power: `tabloid-clock` sees `clock.json` changed (mtime) and redraws the time
    as soon as `busy` is gone. Battery: the sleep loop puts the tablet back to sleep after the
    window; the page shows the snapshot time rendered by the host.

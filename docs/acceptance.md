@@ -33,6 +33,7 @@ if the 15-minute GC16 clean is not enough.
 | `RM_HOST=10.11.99.1 uv run tabloid tablet setup` (03:35:52) | ok | `Found reMarkable 1.0 (armv7l)`, key present, `Screen: xres=1404 yres=1872 xres_virtual=1408 yoffset=0 bpp=16 line_length=2816` |
 | First push over Wi-Fi (03:38:30) | ok | `dashboard updated on the tablet`; on the tablet xochitl inactive, `tabloid-sleep` active, `tabloid-clock` active (pid 1267), `clock.json` = rect 103,85 119×525 cell 105×119 A2, offset 28800 |
 | Hardened binaries (commit 20c8713) deployed 03:45 | ok | sha256 on the tablet == `docs/build.md` (clock `0e2b66e0…`, show `b6af5b1d…`); daemon restarted: `tick 03:46 (A2, 241 ms)` |
+| Final binaries (commit df25e79) deployed 04:35 | ok | sha256 on the tablet == `docs/build.md` (clock `811f58b0…`, show `4f9d5010…`); pushed from the main checkout: `tick 04:35 (A2, 226 ms)`; the push armed the tablet-side watchdog, which exited at 04:38:06 without touching xochitl (our units were active) |
 
 ## A5 — for the user to check (two minutes, tablet in hand)
 
