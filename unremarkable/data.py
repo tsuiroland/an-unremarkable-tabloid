@@ -58,6 +58,8 @@ def grid_range(year: int, month: int, week_start: int = 6) -> tuple[dt.date, dt.
     """The month view's grid span: the `week_start` weekday on/before the 1st
     (Python weekday: Mon=0 … Sun=6) through the day before the next `week_start`
     after the month ends — whole weeks covering every day of the month."""
+    week_start %= 7  # review fix (b): an out-of-range value (e.g. 13) must not run
+    # the weekday scan to date overflow — 13 behaves exactly like 6 (Sunday)
     first = dt.date(year, month, 1)
     first -= dt.timedelta(days=(first.weekday() - week_start) % 7)
     nxt = dt.date(year + (month == 12), month % 12 + 1, 1)
@@ -72,7 +74,11 @@ def month_grid(by_day: dict[dt.date, list], year: int, month: int, today: dt.dat
     the template needs — day number, in-month flag, today, holiday, event count
     (uncapped; the template shows at most four dots)."""
     first, last = grid_range(year, month, week_start)
-    hol = {h if isinstance(h, dt.date) else dt.date.fromisoformat(str(h)) for h in holidays}
+    # normalise holidays: a datetime is a date subclass (needs .date() to match a
+    # plain date cell); config files may still hand over ISO strings
+    hol = {h.date() if isinstance(h, dt.datetime)
+           else (h if isinstance(h, dt.date) else dt.date.fromisoformat(str(h)))
+           for h in holidays}
     weeks, day = [], first
     while day <= last:
         row = []
