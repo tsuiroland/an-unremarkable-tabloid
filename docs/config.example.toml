@@ -1,0 +1,47 @@
+# Example config for this deployment — copy to config.toml and fill in the
+# placeholders (the iCal secret address below is a secret: never commit it).
+
+[dashboard]
+title = "The Tsui Times"
+
+[location]
+name = "Hong Kong"
+latitude = 22.3193
+longitude = 114.1694
+timezone = "Asia/Hong_Kong"
+
+[units]
+temperature = "celsius"
+
+[screens]
+morning = "08:30-12:00"
+night = "22:30-08:30"
+
+[headlines]
+per_feed = 10
+max_age_hours = 3
+feeds = [
+  { name = "CNN", url = "https://news.google.com/rss/search?q=site:cnn.com&hl=en-US&gl=US&ceid=US:en" },
+  { name = "RTHK 即時新聞", url = "https://rthk9.rthk.hk/rthk/news/rss/c_expressnews_greaterchina.xml" },
+  { kind = "nownews", name = "Now 新聞", category = 119 },
+]
+
+[comic]
+enabled = true
+change_at = "08:30"
+sources = ["warandpeas", "pdl", "theycantalk", "xkcd"]
+max_age_hours = 24
+
+[calendar]
+ics_urls = ["<paste-your-ical-secret-address>"]
+week_start = 6
+holidays = ["2026-12-25", "2026-12-26", "2027-01-01"]
+
+[tablet]
+host = "192.168.50.177"
+
+[xkcd]
+enabled = false  # replaced by [comic]
+
+[glance]
+enabled = false
