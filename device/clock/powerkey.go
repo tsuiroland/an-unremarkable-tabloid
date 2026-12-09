@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 )
@@ -33,11 +34,13 @@ func decodeEvent(b []byte) (evdevEvent, bool) {
 	}, true
 }
 
-// shouldSleep is true for a short press (value 1) of the power key: the stock
-// handler (xochitl) is stopped while the dashboard is up, so without us the
-// button would do nothing at all.
+// shouldSleep is true for any press (value 1) of a key on the gpio-keys device.
+// The stock handler (xochitl) is stopped while the dashboard is up, so without
+// us the button would do nothing at all. The capture of a real press (2026-12-09)
+// showed codes 102 and 106 from the short and the long press — not KEY_POWER (116)
+// — so we react to whatever the firmware sends instead of guessing a code.
 func shouldSleep(ev evdevEvent) bool {
-	return ev.Type == evKey && ev.Code == keyPower && ev.Value == 1
+	return ev.Type == evKey && ev.Value == 1
 }
 
 // powerKeyDevice returns the /dev/input/eventN of the gpio-keys device from the
@@ -71,7 +74,40 @@ func powerKeyDevice(procPath string) string {
 // between the :00/:30 windows like it does on battery, and the next push brings
 // the dashboard and this daemon back. The script runs after the suspend request
 // (not before) so systemd cannot kill it with this unit on the way down.
+func listDir(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+func readTrimmed(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
 func watchPowerKey(path string, enabled *atomic.Bool, dir string, logf func(string, ...any)) {
+	// Make sure the button can also WAKE the tablet: without the input device
+	// registered as a wakeup source, a button suspend could only be ended by
+	// the RTC alarm.
+	for _, entry := range listDir("/sys/class/input") {
+		if readTrimmed(filepath.Join("/sys/class/input", entry, "name")) == "gpio-keys" {
+			w := filepath.Join("/sys/class/input", entry, "power", "wakeup")
+			if err := os.WriteFile(w, []byte("enabled"), 0o644); err != nil {
+				logf("power key: cannot enable wakeup (%v): %v", w, err)
+			} else {
+				logf("power key: %s registered as a wakeup source", entry)
+			}
+		}
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		logf("power key: cannot open %s: %v", path, err)
@@ -88,7 +124,7 @@ func watchPowerKey(path string, enabled *atomic.Bool, dir string, logf func(stri
 		if !ok || !shouldSleep(ev) || !enabled.Load() {
 			continue
 		}
-		logf("power button pressed: suspending, handing the tablet to the sleep loop")
+		logf("power key: code %d pressed: suspending, handing the tablet to the sleep loop", ev.Code)
 		script := fmt.Sprintf("sleep 1; echo mem > /sys/power/state; rm -f %s/hold; systemctl stop tabloid-clock; true", dir)
 		if err := exec.Command("/bin/sh", "-c", script).Start(); err != nil {
 			logf("power key: suspend script failed: %v", err)

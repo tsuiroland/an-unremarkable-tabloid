@@ -42,12 +42,13 @@ func TestDecodeEvent(t *testing.T) {
 func TestShouldSleep(t *testing.T) {
 	press := evdevEvent{Type: 1, Code: 116, Value: 1}
 	release := evdevEvent{Type: 1, Code: 116, Value: 0}
-	other := evdevEvent{Type: 1, Code: 114, Value: 1} // KEY_VOLUMEDOWN
-	rel := evdevEvent{Type: 2, Code: 116, Value: 1}   // EV_REL
+	capture102 := evdevEvent{Type: 1, Code: 102, Value: 1} // what the firmware really sends
+	capture106 := evdevEvent{Type: 1, Code: 106, Value: 1}
+	rel := evdevEvent{Type: 2, Code: 116, Value: 1} // EV_REL
 	for _, c := range []struct {
 		ev   evdevEvent
 		want bool
-	}{{press, true}, {release, false}, {other, false}, {rel, false}} {
+	}{{press, true}, {release, false}, {capture102, true}, {capture106, true}, {rel, false}} {
 		if got := shouldSleep(c.ev); got != c.want {
 			t.Errorf("shouldSleep(%+v) = %v, want %v", c.ev, got, c.want)
 		}

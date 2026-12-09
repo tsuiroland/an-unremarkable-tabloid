@@ -133,3 +133,13 @@ shouldSleep, powerKeyDevice (fake /proc listing), reload flag propagation (RED f
 suite 89 passed; Go vet + tests green. Binary 09cdf37c… deployed 10:33, daemon ticking,
 clock.json carries power_button_sleep true. Physical verification needs a human press: the user
 will try it; exits meanwhile: `tabloid tablet restore`, reboot, hold-power force-off.
+
+2026-12-09 11:10 HKT — button capture verdict: the power button DOES produce evdev events on
+gpio-keys (event1), but with codes 102 and 106 — not KEY_POWER (116), which is what the first
+watcher waited for, hence "the button does nothing". Watcher now reacts to any EV_KEY press on
+the button device (codes logged), and registers the device as a wakeup source at start so a
+button suspend can be ended by the button again. Tests updated to the captured codes; go vet +
+23 tests green; binary b3fdaab9… built. Tablet unreachable from 11:04 (USB and Wi-Fi both down —
+powered off or deep suspend cutting both); deploy pending: as soon as it is reachable, swap the
+binary and push. Open question for a later capture: which code is short vs long press (102 vs
+106); for now any press suspends, and power-off stays hold-power / SSH.
