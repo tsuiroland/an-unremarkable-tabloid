@@ -146,21 +146,25 @@ def ink_band(img: Image.Image, pad: int = 3) -> tuple[int, int]:
 
 
 def make_glyphs(size: int, out: Path, chars: str,
-                font: tuple[str, int] = ("Fraunces", 700)) -> tuple[Path, int, int, int, int]:
+                font: tuple[str, int] = ("Fraunces", 700),
+                line_h: float | None = None, color: str = "#000") -> tuple[Path, int, int, int, int]:
     """Render the glyph atlas (Task 8): one row of cells — one per character of
-    `chars` — in `font` at font-size `size` px (line box `size` px tall).
-    The element screenshot of #glyphs is trimmed to the ink band (plus 3 px) so
-    the tablet's tick never repaints page decoration above or below the digits,
-    and saved as an 8-bit greyscale PNG. Each cell is `cw = width // len(chars)`
-    px wide and `ch` px tall. Returns (out, cw, ch, band_top, ncells) where
-    band_top is the band's offset inside the `size` px line box."""
+    `chars` — in `font` at font-size `size` px inside a `line_h` px line box
+    (default: the font size). The element screenshot of #glyphs is trimmed to
+    the ink band (plus 3 px) so the tablet's tick never repaints page decoration
+    above or below the digits, and saved as an 8-bit greyscale PNG in `color`.
+    Each cell is `cw = width // len(chars)` px wide and `ch` px tall. Returns
+    (out, cw, ch, band_top, ncells) where band_top is the band's offset inside
+    the `line_h` px line box."""
     pkg = resources.files("unremarkable")
     env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(pkg / "templates")),
                              autoescape=jinja2.select_autoescape(["html"]))
     tpl = env.get_template("glyphs.html")
     fonts = Path(str(pkg / "fonts")).resolve().as_uri()
     page_html = tpl.render(size=size, fonts=fonts, chars=chars,
-                           font_family=font[0], font_weight=font[1])
+                           font_family=font[0], font_weight=font[1],
+                           line_h=line_h if line_h is not None else size,
+                           glyph_color=color)
     # One browser session: render the page, then element-shot #glyphs.
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "glyphs.html"
@@ -176,7 +180,8 @@ def make_glyphs(size: int, out: Path, chars: str,
                 print("First run: downloading the headless browser (one time)...", file=sys.stderr)
                 subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"], check=True)
                 browser = p.chromium.launch()
-            page = browser.new_page(viewport={"width": size * (len(chars) + 2), "height": size + 20},
+            page = browser.new_page(viewport={"width": size * (len(chars) + 2),
+                                              "height": int(max(size, line_h or size)) + 20},
                                     device_scale_factor=1)
             page.goto(src.as_uri())
             page.evaluate("document.fonts.ready")
@@ -218,6 +223,18 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
         geom["status_font_size"] = page.evaluate(
             "() => { const e = document.querySelector('#status');"
             " return e ? parseInt(getComputedStyle(e).fontSize, 10) : 0; }")
+        geom["footer_line_h"] = page.evaluate(
+            "() => parseFloat(getComputedStyle(document.querySelector('footer')).lineHeight)")
+        # Ink metrics of the footer face at the footer size: the daemon aligns the
+        # word's ink top with the phrase's ink top through these (see h_css below).
+        # Await the webfonts first: a fallback face would report the wrong ascent.
+        geom["ink"] = page.evaluate("""() => document.fonts.ready.then(() => {
+            const c = document.createElement('canvas').getContext('2d');
+            const fs = parseFloat(getComputedStyle(document.querySelector('footer')).fontSize);
+            c.font = '500 ' + fs + 'px Inter';
+            const m = c.measureText('sleeping');
+            return [m.actualBoundingBoxAscent, m.actualBoundingBoxDescent];
+        })""")
 
     shot = screenshot(page_html, w, h, on_page=probe)
     preview = out_dir / "preview.png"  # as you'd see it on the wall
@@ -252,12 +269,21 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
         # right after the power phrase. Same ink-tight band trick as the clock.
         sfont = int(geom.get("status_font_size") or 0)
         if geom.get("status") and sfont:
+            # The footer's own face, size and line box, in the footer's colour, so
+            # the daemon-drawn word reads as part of the sentence. Placed 1:1 (no
+            # scaling): the slot box and the atlas share one line box.
+            lh = float(geom.get("footer_line_h") or 0) or sfont * 1.25
             _, scw, sch, sband, ncell = make_glyphs(sfont, out_dir / "status-glyphs.png",
-                                                    STATUS_GLYPHS, font=("Inter", 500))
+                                                    STATUS_GLYPHS, font=("Inter", 500),
+                                                    line_h=lh, color="#3a3a3a")
             sx, sy, sw, sh = geom["status"]
-            scells = (sx, sy + sband * sh / sfont, round(sw), round(sch * sh / sfont))
+            asc, _desc = (geom.get("ink") or [0, 0])
+            # An empty inline-block sits baseline-down; giving it this height puts
+            # its ink top exactly on the phrase's ink top (same font, same baseline).
+            h_css = round(sband + asc)
+            scells = (sx, sy + sband, round(sw), sch)
             px, py, pw2, ph2 = to_panel_rect(scells, rotate, w, h)
             cj["status"] = {"x": px, "y": py, "w": pw2, "h": ph2}
-            cj["status_cw"], cj["status_ch"] = scw, sch
+            cj["status_cw"], cj["status_ch"], cj["status_h_css"] = scw, sch, h_css
         (out_dir / "clock.json").write_text(json.dumps(cj, indent=2) + "\n", "utf-8")
     return panel, preview

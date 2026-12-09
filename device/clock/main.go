@@ -420,7 +420,7 @@ func (d *daemon) reload() {
 			} else {
 				d.statusAtlas = sa
 			}
-			d.drawStatus(false) // a page redraw erased the word; put it back
+			d.drawStatus() // a page redraw erased the word; put it back
 			// The push that wrote this file also redrew the page with a full
 			// GC16: no regional clean is due yet.
 			d.cleaned = now
@@ -481,25 +481,20 @@ func (d *daemon) draw(local time.Time) (time.Duration, error) {
 }
 
 // drawStatus blits the current status word into the footer slot and sends one
-// update. `clear` picks the waveform: a transition (awake<->sleeping) uses GC16
-// because partial updates ghost the previous word; restoring the word after a
-// page redraw lands on blank ink and can stay partial. No framebuffer, no
+// GC16 update: partial updates ghost the previous word, and GC16 keeps the
+// atlas grey so the word can wear the footer's own colour. No framebuffer, no
 // atlas, no slot: nothing to draw, no error.
-func (d *daemon) drawStatus(clear bool) {
+func (d *daemon) drawStatus() {
 	if d.fb == nil || d.statusAtlas == nil || d.cfg.Status.W == 0 || d.cfg.StatusCW == 0 {
 		return
 	}
-	wave, err := waveformByName(d.cfg.Waveform)
-	if err != nil {
-		return
-	}
-	if clear {
-		wave = epdc.WaveGC16
-	}
+	wave := uint32(epdc.WaveGC16)
 	r := epdc.Rect{Top: uint32(d.cfg.Status.Y), Left: uint32(d.cfg.Status.X),
 		Width: uint32(d.cfg.Status.W), Height: uint32(d.cfg.Status.H)}
 	if len(d.statusWord)*d.cfg.StatusCW > int(r.Height) || d.cfg.StatusCH > int(r.Width) {
-		log.Printf("status word %q does not fit the slot %dx%d", d.statusWord, r.Width, r.Height)
+		log.Printf("status word %q rejected: %d cells x %d px vs slot %dx%d (cw %d, ch %d)",
+			d.statusWord, len(d.statusWord), d.cfg.StatusCW, r.Width, r.Height,
+			d.cfg.StatusCW, d.cfg.StatusCH)
 		return
 	}
 	img := blit(r, d.cfg.StatusCW, d.cfg.StatusCH, d.statusWord, d.statusAtlas, wave,
@@ -527,7 +522,7 @@ func (d *daemon) setStatus(word string) {
 		return
 	}
 	d.statusWord = word
-	d.drawStatus(true)
+	d.drawStatus()
 }
 
 // tick runs one loop iteration and returns how long to sleep afterwards.

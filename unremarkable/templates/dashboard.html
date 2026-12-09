@@ -162,9 +162,12 @@
            font-weight: 500; padding-top: 12px; margin-top: 16px; border-top: 5px solid var(--rule);
            height: 56px; }
   footer .warn { color: var(--ink); font-weight: 700; }
-  /* the slot the tablet daemon draws the sleeping/awake word into; height:1em
-     gives the empty span a line box the geometry can measure */
-  #status { display: inline-block; width: 7ch; height: 1em; }
+  /* the slot the tablet daemon draws the sleeping/awake word into: the height
+     puts the empty inline-block's ink top exactly where the word's ink sits
+     when rendered inline (atlas ink band + font ascent as measured on the real
+     page: see the h_css derivation in render.py); margin-left is the gap after
+     the phrase. Keep in sync with tests/test_clock_geometry.py. */
+  #status { display: inline-block; width: 7ch; height: 19px; margin-left: 10px; }
 
   /* low battery */
   .plea { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;

@@ -144,6 +144,12 @@ def test_render_writes_clock_json(tmp_path):
     # The longest word ("sleeping") must fit the slot: 7 cells along the panel.
     assert 7 * clock_data["status_cw"] <= st["h"], \
         f"7 cells of {clock_data['status_cw']}px do not fit the {st['h']}px slot"
+    # The slot height is derived (atlas ink band + font ascent) and must match
+    # the CSS literal in the template, or the word drifts off the text baseline.
+    tpl = Path(__file__).resolve().parents[1] / "unremarkable/templates/dashboard.html"
+    assert "height: 19px" in tpl.read_text("utf-8"), "template #status height drifted"
+    assert clock_data["status_h_css"] == 19, \
+        f"derived slot height {clock_data['status_h_css']} != template literal 19"
     glyphs = tmp_path / "status-glyphs.png"
     assert glyphs.exists(), "status-glyphs.png not written"
     from PIL import Image
