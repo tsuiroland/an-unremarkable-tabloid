@@ -145,9 +145,10 @@ def ink_band(img: Image.Image, pad: int = 3) -> tuple[int, int]:
     return max(0, top - pad), min(h, bottom + pad)
 
 
-def make_glyphs(size: int, out: Path, chars: str) -> tuple[Path, int, int, int, int]:
+def make_glyphs(size: int, out: Path, chars: str,
+                font: tuple[str, int] = ("Fraunces", 700)) -> tuple[Path, int, int, int, int]:
     """Render the glyph atlas (Task 8): one row of cells — one per character of
-    `chars` — in Fraunces 700 at font-size `size` px (line box `size` px tall).
+    `chars` — in `font` at font-size `size` px (line box `size` px tall).
     The element screenshot of #glyphs is trimmed to the ink band (plus 3 px) so
     the tablet's tick never repaints page decoration above or below the digits,
     and saved as an 8-bit greyscale PNG. Each cell is `cw = width // len(chars)`
@@ -158,7 +159,8 @@ def make_glyphs(size: int, out: Path, chars: str) -> tuple[Path, int, int, int, 
                              autoescape=jinja2.select_autoescape(["html"]))
     tpl = env.get_template("glyphs.html")
     fonts = Path(str(pkg / "fonts")).resolve().as_uri()
-    page_html = tpl.render(size=size, fonts=fonts, chars=chars)
+    page_html = tpl.render(size=size, fonts=fonts, chars=chars,
+                           font_family=font[0], font_weight=font[1])
     # One browser session: render the page, then element-shot #glyphs.
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "glyphs.html"
@@ -250,7 +252,8 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
         # right after the power phrase. Same ink-tight band trick as the clock.
         sfont = int(geom.get("status_font_size") or 0)
         if geom.get("status") and sfont:
-            _, scw, sch, sband, ncell = make_glyphs(sfont, out_dir / "status-glyphs.png", STATUS_GLYPHS)
+            _, scw, sch, sband, ncell = make_glyphs(sfont, out_dir / "status-glyphs.png",
+                                                    STATUS_GLYPHS, font=("Inter", 500))
             sx, sy, sw, sh = geom["status"]
             scells = (sx, sy + sband * sh / sfont, round(sw), round(sch * sh / sfont))
             px, py, pw2, ph2 = to_panel_rect(scells, rotate, w, h)

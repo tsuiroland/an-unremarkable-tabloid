@@ -301,21 +301,26 @@ class Tablet:
     def start_clock(self) -> None:
         """(Re)start the clock daemon as a transient unit: it disappears on reboot.
         A failed start is logged, not raised — it must never abort a push.
-        A running daemon is kept, unless the binary on disk is newer than the
-        process started — a swapped binary would otherwise never take effect."""
+        A running daemon is kept while the binary on disk hashes to the marker
+        written at the last start; a swapped binary (different hash, or no
+        marker) gets a restart so the new code takes effect."""
+        binary = shlex.quote(posixpath.join(self.remote_dir, "tabloid-clock"))
         if self.run(f"systemctl is-active {CLOCK_UNIT}", check=False).strip() == "active":
-            start_us = self.run(f"systemctl show -p ExecMainStartTimestampUSec --value {CLOCK_UNIT}",
-                                check=False).strip()
-            binary = shlex.quote(posixpath.join(self.remote_dir, "tabloid-clock"))
-            mtime = self.run(f"stat -c %Y {binary} 2>/dev/null", check=False).strip()
-            if not (start_us.isdigit() and mtime.isdigit() and int(mtime) > int(start_us) // 1_000_000):
-                return  # the running daemon is current (or the state is unreadable)
+            cur = self.run(f"sha256sum {binary} 2>/dev/null | cut -d' ' -f1", check=False).strip()
+            mark = self.run(f"cat {shlex.quote(posixpath.join(self.remote_dir, 'clock-version'))} 2>/dev/null",
+                            check=False).strip()
+            if cur and cur == mark:
+                return  # the running daemon is current
         self.stop_clock()
         d = shlex.quote(self.remote_dir)
         out = self.run(f"systemd-run --unit={CLOCK_UNIT} --collect {d}/tabloid-clock -dir {d} "
                        f"2>&1 || echo __clock_start_failed__", check=False)
         if "__clock_start_failed__" in out:
             print(f"warning: clock not started: {out.strip()}", file=sys.stderr)
+            return
+        # Marker for the next push: which binary this process was started from.
+        self.run(f"sha256sum {binary} 2>/dev/null | cut -d' ' -f1 > "
+                 f"{d}/clock-version", check=False)
 
     def stop_clock(self) -> None:
         self.run(f"systemctl stop {CLOCK_UNIT} 2>/dev/null; systemctl reset-failed {CLOCK_UNIT} 2>/dev/null; true",

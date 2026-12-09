@@ -141,6 +141,9 @@ def test_render_writes_clock_json(tmp_path):
     assert st and st["w"] > 0 and st["h"] > 0, f"status slot missing or empty: {st}"
     assert clock_data.get("status_cw", 0) > 0 and clock_data.get("status_ch", 0) > 0, \
         "status cell size missing"
+    # The longest word ("sleeping") must fit the slot: 7 cells along the panel.
+    assert 7 * clock_data["status_cw"] <= st["h"], \
+        f"7 cells of {clock_data['status_cw']}px do not fit the {st['h']}px slot"
     glyphs = tmp_path / "status-glyphs.png"
     assert glyphs.exists(), "status-glyphs.png not written"
     from PIL import Image
