@@ -147,15 +147,19 @@ def ink_band(img: Image.Image, pad: int = 3) -> tuple[int, int]:
 
 def make_glyphs(size: int, out: Path, chars: str,
                 font: tuple[str, int] = ("Fraunces", 700),
-                line_h: float | None = None, color: str = "#000") -> tuple[Path, int, int, int, int]:
+                line_h: float | None = None, color: str = "#000",
+                span_css: str = "width: 1ch; text-align: center;") -> tuple[Path, int, int, int, int, list[int]]:
     """Render the glyph atlas (Task 8): one row of cells — one per character of
     `chars` — in `font` at font-size `size` px inside a `line_h` px line box
-    (default: the font size). The element screenshot of #glyphs is trimmed to
-    the ink band (plus 3 px) so the tablet's tick never repaints page decoration
-    above or below the digits, and saved as an 8-bit greyscale PNG in `color`.
-    Each cell is `cw = width // len(chars)` px wide and `ch` px tall. Returns
-    (out, cw, ch, band_top, ncells) where band_top is the band's offset inside
-    the `line_h` px line box."""
+    (default: the font size). `span_css` places the characters: the default
+    gives the clock its uniform centred 1ch cells; prose atlases pass an empty
+    string and keep each letter's natural advance. The element screenshot of
+    #glyphs is trimmed to the ink band (plus 3 px) so the tablet's tick never
+    repaints page decoration above or below the digits, and saved as an 8-bit
+    greyscale PNG in `color`. Returns (out, cw, ch, band_top, ncells, adv)
+    where cw = width // ncells (uniform-cell atlases only), band_top is the
+    band's offset inside the `line_h` px line box, and adv[i] is character
+    i's advance in px; the advances sum to the image width."""
     pkg = resources.files("unremarkable")
     env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(pkg / "templates")),
                              autoescape=jinja2.select_autoescape(["html"]))
@@ -164,7 +168,7 @@ def make_glyphs(size: int, out: Path, chars: str,
     page_html = tpl.render(size=size, fonts=fonts, chars=chars,
                            font_family=font[0], font_weight=font[1],
                            line_h=line_h if line_h is not None else size,
-                           glyph_color=color)
+                           glyph_color=color, span_css=span_css)
     # One browser session: render the page, then element-shot #glyphs.
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "glyphs.html"
@@ -188,6 +192,11 @@ def make_glyphs(size: int, out: Path, chars: str,
             page.wait_for_selector("body[data-ready]", timeout=10_000)
             out.parent.mkdir(parents=True, exist_ok=True)
             page.locator("#glyphs").screenshot(path=str(out))
+            # Per-character advances, cumulative-rounded so they sum to the
+            # image width exactly (the daemon blits by these offsets).
+            floats = page.evaluate(
+                "[...document.querySelectorAll('#glyphs span')]"
+                ".map(s => s.getBoundingClientRect().width)")
             browser.close()
     img = Image.open(out).convert("L")
     top, bottom = ink_band(img)
@@ -195,7 +204,14 @@ def make_glyphs(size: int, out: Path, chars: str,
     img = img.crop((0, top, img.size[0], bottom))
     img.save(out, optimize=True)  # 8-bit greyscale PNG
     w, h = img.size
-    return out, w // len(chars), h, band_top, len(chars)
+    cum, adv = 0, []
+    for fw in floats:
+        nxt = cum + int(round(fw))
+        adv.append(nxt - cum)
+        cum = nxt
+    if cum != w and adv:  # make the advances sum to the image exactly
+        adv[-1] += w - cum
+    return out, w // len(chars), h, band_top, len(chars), adv
 
 
 def to_panel(img: Image.Image, cfg: dict[str, Any]) -> Image.Image:
@@ -252,7 +268,7 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
         landscape = cfg["dashboard"]["orientation"] == "landscape"
         rotate = int(cfg["dashboard"].get("rotate", 90)) if landscape else 0
         size = int(geom["font_size"])
-        _, cw, ch, band_top, _ = make_glyphs(size, out_dir / "clock-glyphs.png", CLOCK_GLYPHS)
+        _, cw, ch, band_top, _, _adv = make_glyphs(size, out_dir / "clock-glyphs.png", CLOCK_GLYPHS)
         bx, by, bw, bh = geom["clock"]
         n = CLOCK_CHARS
         # The template starts the cells at (bw - n*cw + 1) // 2 into the box
@@ -273,9 +289,11 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
             # the daemon-drawn word reads as part of the sentence. Placed 1:1 (no
             # scaling): the slot box and the atlas share one line box.
             lh = float(geom.get("footer_line_h") or 0) or sfont * 1.25
-            _, scw, sch, sband, ncell = make_glyphs(sfont, out_dir / "status-glyphs.png",
-                                                    STATUS_GLYPHS, font=("Inter", 500),
-                                                    line_h=lh, color="#3a3a3a")
+            # Uniform 1ch cells: the daemon's verified blit path. Proportional
+            # advances are a v2.0 follow-up (docs/specs/...-v2.md).
+            _, scw, sch, sband, ncell, _adv = make_glyphs(sfont, out_dir / "status-glyphs.png",
+                                                          STATUS_GLYPHS, font=("Inter", 500),
+                                                          line_h=lh, color="#3a3a3a")
             sx, sy, sw, sh = geom["status"]
             asc, _desc = (geom.get("ink") or [0, 0])
             # An empty inline-block sits baseline-down; giving it this height puts

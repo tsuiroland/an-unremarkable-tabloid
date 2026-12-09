@@ -50,6 +50,8 @@ type clockCfg struct {
 
 	// Status: the footer slot where the daemon draws the awake/sleeping word,
 	// measured from the #status span right after the power phrase (2026-12-09).
+	// Uniform 1ch cells in the footer's own face/colour; proportional advances
+	// are a v2.0 follow-up (docs/specs/2026-12-09-rm1-dashboard-v2.md).
 	Status   statusRect `json:"status"`
 	StatusCW int        `json:"status_cw"`
 	StatusCH int        `json:"status_ch"`
@@ -158,6 +160,21 @@ func statusLayout(s string) []int {
 		out = append(out, strings.IndexRune(statusChars, r))
 	}
 	return out
+}
+
+// isZeroCfg: no usable clock.json was parsed yet (a slice field makes the
+// struct incomparable, so the zero test is explicit).
+func isZeroCfg(c clockCfg) bool {
+	return c.X == 0 && c.Y == 0 && c.W == 0 && c.H == 0 && c.Size == 0 &&
+		c.CW == 0 && c.CH == 0 && c.Status.W == 0 && c.StatusCW == 0
+}
+
+func sumInts(xs []int) int {
+	t := 0
+	for _, x := range xs {
+		t += x
+	}
+	return t
 }
 
 // statusCellsLayout anchors the word to the page's left edge (= the panel's
@@ -269,6 +286,10 @@ func blit(rect epdc.Rect, cw, ch int, s string, atlas *image.Gray, waveform uint
 					} else {
 						g = 255
 					}
+				} else {
+					// Snap to the 17-level grid the page pipeline uses, in int
+					// width: color.Gray.Y is uint8 and g+8 would overflow.
+					g = uint8(((int(g) + 8) / 17) * 17)
 				}
 				out.SetGray(rx, ry, color.Gray{g})
 			}
@@ -413,7 +434,8 @@ func (d *daemon) reload() {
 			}
 			if sa, serr := loadAtlas(d.path("status-glyphs.png")); serr != nil {
 				d.statusAtlas = nil
-			} else if sa.Bounds().Dx() < len(statusChars)*cfg.StatusCW || sa.Bounds().Dy() < cfg.StatusCH {
+			} else if sa.Bounds().Dx() < len(statusChars)*cfg.StatusCW ||
+				sa.Bounds().Dy() < cfg.StatusCH {
 				d.statusAtlas = nil
 				log.Printf("status atlas %dx%d smaller than %d cells of %dx%d; word off",
 					sa.Bounds().Dx(), sa.Bounds().Dy(), len(statusChars), cfg.StatusCW, cfg.StatusCH)
@@ -529,7 +551,7 @@ func (d *daemon) setStatus(word string) {
 func (d *daemon) tick(now time.Time) time.Duration {
 	// First: the policy and the geometry both come from clock.json.
 	d.reload()
-	if d.cfg == (clockCfg{}) {
+	if isZeroCfg(d.cfg) {
 		// No usable clock: do not keep the tablet awake for nothing.
 		_ = os.Remove(d.path("hold"))
 		return d.poll

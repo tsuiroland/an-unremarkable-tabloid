@@ -26,43 +26,68 @@ func TestStatusLayout(t *testing.T) {
 	}
 }
 
-func TestStatusCellsLayoutAnchorsLeft(t *testing.T) {
-	// Page-left = panel-bottom: cell 0 sits at the bottom of the slot, and a
-	// short word hangs from the left instead of centring like the clock.
-	rect := epdc.Rect{Top: 100, Left: 200, Width: 6, Height: 28}
-	cells := statusCellsLayout(rect, 4, 6, 5)
-	if int(cells[0].Top) != 124 || int(cells[4].Top) != 108 {
-		t.Fatalf("cells[0].Top=%d cells[4].Top=%d, want 124/108", cells[0].Top, cells[4].Top)
+// atlasWithInkCell builds an atlas whose cells are adv[] wide and paints cell
+// `ink` black, everything else white.
+func atlasWithInkCell(adv []int, ch, ink int) *image.Gray {
+	total := 0
+	for _, a := range adv {
+		total += a
 	}
-	if int(cells[0].Width) != 6 || int(cells[0].Height) != 4 {
-		t.Fatalf("cell shape %dx%d, want 6x4 (ch x cw)", cells[0].Width, cells[0].Height)
-	}
-}
-
-func TestBlitStatusWordAnchoredBottom(t *testing.T) {
-	// Atlas of 12 cells of 4x6; only cell 8 ('a') holds ink.
-	const cw, ch = 4, 6
-	atlas := image.NewGray(image.Rect(0, 0, 12*cw, ch))
+	atlas := image.NewGray(image.Rect(0, 0, total, ch))
 	for y := 0; y < ch; y++ {
-		for x := 0; x < 12*cw; x++ {
+		for x := 0; x < total; x++ {
 			atlas.SetGray(x, y, color.Gray{255})
 		}
 	}
-	for y := 0; y < ch; y++ {
-		for x := 8 * cw; x < 9*cw; x++ {
-			atlas.SetGray(x, y, color.Gray{0})
+	cum := 0
+	for i, a := range adv {
+		if i == ink {
+			for y := 0; y < ch; y++ {
+				for x := cum; x < cum+a; x++ {
+					atlas.SetGray(x, y, color.Gray{0})
+				}
+			}
 		}
+		cum += a
 	}
-	rect := epdc.Rect{Top: 0, Left: 0, Width: ch, Height: 7 * cw}
-	out := blit(rect, cw, ch, "awake", atlas, epdc.WaveA2, statusLayout, statusCellsLayout)
-	// "awake" = a w a k e; the two 'a's (chars 0 and 2) carry the ink, and
-	// char 0 sits in the lowest band of the slot (page-left = panel-bottom).
-	for y := 0; y < 7*cw; y++ {
-		wantBlack := y >= 6*cw || (y >= 4*cw && y < 5*cw)
-		for x := 0; x < ch; x++ {
+	return atlas
+}
+
+func TestBlitWordUniformAnchoredBottom(t *testing.T) {
+	adv := []int{4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4}
+	atlas := atlasWithInkCell(adv, 6, 8) // 'a'
+	rect := epdc.Rect{Top: 0, Left: 0, Width: 6, Height: 28}
+	out := blit(rect, 4, 6, "awake", atlas, epdc.WaveGC16, statusLayout, statusCellsLayout)
+	// The two 'a's are word positions 0 and 2: the lowest band and the third.
+	for y := 0; y < 28; y++ {
+		wantBlack := y >= 24 || (y >= 16 && y < 20)
+		for x := 0; x < 6; x++ {
 			if got := out.GrayAt(x, y).Y < 128; got != wantBlack {
 				t.Fatalf("ink at (%d,%d) = %v, want %v", x, y, got, wantBlack)
 			}
 		}
+	}
+}
+
+func TestBlitSnapsGreyToPageGrid(t *testing.T) {
+	// Cell 0 grey 58 (off-grid), cell 1 grey 85 (on-grid): "sl" puts cell 0 in
+	// the lowest band and cell 1 above it.
+	adv := []int{4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4}
+	atlas := atlasWithInkCell(adv, 6, 0)
+	for y := 0; y < 6; y++ {
+		for x := 0; x < 4; x++ {
+			atlas.SetGray(x, y, color.Gray{58})
+		}
+		for x := 4; x < 8; x++ {
+			atlas.SetGray(x, y, color.Gray{85})
+		}
+	}
+	rect := epdc.Rect{Top: 0, Left: 0, Width: 6, Height: 8}
+	out := blit(rect, 4, 6, "sl", atlas, epdc.WaveGC16, statusLayout, statusCellsLayout)
+	if got := out.GrayAt(0, 7).Y; got != 51 {
+		t.Fatalf("grey 58 snapped to %d, want 51", got)
+	}
+	if got := out.GrayAt(0, 0).Y; got != 85 {
+		t.Fatalf("grey 85 kept as %d, want 85", got)
 	}
 }

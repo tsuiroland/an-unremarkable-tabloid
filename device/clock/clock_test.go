@@ -417,7 +417,7 @@ func TestReloadRetriesAfterABadClockJSON(t *testing.T) {
 	// clock.json and the atlas, or a truncated write.
 	write(`{"x":1,`, t0.Add(2*time.Second))
 	d.reload()
-	if d.cfg != (clockCfg{}) {
+	if !isZeroCfg(d.cfg) {
 		t.Fatalf("a corrupt clock.json must drop the clock, got %+v", d.cfg)
 	}
 	if !time.Now().Before(d.retryAt) {
@@ -425,7 +425,7 @@ func TestReloadRetriesAfterABadClockJSON(t *testing.T) {
 	}
 	write(valid, t0.Add(4*time.Second))
 	d.reload() // too soon: not retried yet
-	if d.cfg != (clockCfg{}) {
+	if !isZeroCfg(d.cfg) {
 		t.Fatalf("retried before retryAt: %+v", d.cfg)
 	}
 	d.retryAt = time.Time{}

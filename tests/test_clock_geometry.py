@@ -70,9 +70,10 @@ def test_make_glyphs_grid(tmp_path):
     size = 150
     out = tmp_path / "glyphs.png"
     
-    result_path, cw, ch, band_top, ncells = render.make_glyphs(size, out, render.CLOCK_GLYPHS)
+    result_path, cw, ch, band_top, ncells, adv = render.make_glyphs(size, out, render.CLOCK_GLYPHS)
 
     assert ncells == 11
+    assert sum(adv) == Image.open(out).size[0], "advances must sum to the atlas width"
     assert result_path == out
     assert cw > 0 and ch > 0
     # The atlas is trimmed to the digits' ink band (3 px of margin), which sits

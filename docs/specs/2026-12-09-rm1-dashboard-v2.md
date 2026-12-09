@@ -65,3 +65,16 @@ Item 1 of the 2026-12-09 request (footer sleeping/awake word) shipped in v1.0.0 
 3. Erase input mechanism for notes.
 4. Accept the boot-enabled watcher for on-device mode switching (item 4).
 5. Note-mode entry gesture (double short press? long press reserved for mode toggle?).
+## Deferred from 1.0: proportional status word
+
+The footer word uses uniform 1ch cells in the footer's own face/colour (the daemon's
+verified blit path). Per-letter natural advances were built (atlas advances + a
+proportional blit) but the blit's panel geometry never matched hand-derived
+expectations in tests, and on-device it would render as a solid block; deferred
+until it can be validated against a real panel with a witness test.
+
+Lesson recorded the hard way: `color.Gray.Y` is **uint8** (Gray16 is the uint16 one).
+Any arithmetic on it — the 17-level grey snap included — must run at int width or
+`g+8` overflows (255+8 -> 7) and silently zeroes the image. That single byte width
+caused a full debug cycle on 2026-12-09; the snap now runs in int width and is
+covered by a unit test.
