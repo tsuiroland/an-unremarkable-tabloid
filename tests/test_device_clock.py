@@ -464,3 +464,24 @@ def test_stale_notes_marker_after_reboot_does_not_skip(tmp_path, monkeypatch):
     a = argparse.Namespace(dir=tmp_path, demo=False, battery_pct=None, at=None)
     cli.cmd_push(a, quiet_offline=True)
     assert "shown" in shown, "a stale notes marker without the watcher must not skip"
+
+
+def test_start_mode_uploads_missing_binary(tmp_path):
+    """A tablet installed before the watcher existed gets the binary on demand."""
+    t = FakeTablet(tmp_path)
+    _fake_run_responds(t)
+    t.is_active["tabloid-mode"] = "inactive"
+    t.mode_sha = "mode-sha-1"
+    t.mode_version_mark = ""
+    orig_run = t.run
+
+    def run(command, check=True, stdin=None):  # noqa: ANN001
+        if "test -x" in command and "tabloid-mode" in command:
+            t.commands.append(command)
+            return "no\n"  # binary missing
+        return orig_run(command, check=check, stdin=stdin)
+    t.run = run  # type: ignore[assignment]
+    t.start_mode(True)
+    assert any(name.endswith("tabloid-mode") for name, _, mode in t.puts if mode == "755"), \
+        f"binary not uploaded: {t.puts}"
+    assert any("systemd-run" in c and "tabloid-mode" in c for c in t.commands)

@@ -372,6 +372,12 @@ class Tablet:
             return
         d = shlex.quote(self.remote_dir)
         binary = shlex.quote(posixpath.join(self.remote_dir, "tabloid-mode"))
+        # show()'s install gate only checks tabloid-show + tabloid-clock, so an
+        # install made before this watcher existed never uploaded it — upload on
+        # demand when the binary is missing.
+        if self.run(f"test -x {binary} && echo yes", check=False).strip() != "yes":
+            blob = resources.files("unremarkable").joinpath("bin/tabloid-mode-armv7").read_bytes()
+            self.put(blob, posixpath.join(self.remote_dir, "tabloid-mode"), mode="755")
         if self.run(f"systemctl is-active {MODE_UNIT}", check=False).strip() == "active":
             cur = self.run(f"sha256sum {binary} 2>/dev/null | cut -d' ' -f1", check=False).strip()
             mark = self.run(f"cat {d}/mode-version 2>/dev/null", check=False).strip()
