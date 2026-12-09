@@ -196,22 +196,50 @@ func (g *gesture) moved(dx, dy float64) bool {
 // them on a real tablet.
 type runner interface {
 	run(cmd string) error
+	output(cmd string) (string, error)
 }
 
 type shellRunner struct{}
 
 func (shellRunner) run(cmd string) error {
+	_, err := shellRunner{}.output(cmd)
+	return err
+}
+
+func (shellRunner) output(cmd string) (string, error) {
 	out, err := exec.Command("/bin/sh", "-c", cmd).CombinedOutput()
 	if err != nil {
 		log.Printf("mode: %q failed: %v: %s", cmd, err, strings.TrimSpace(string(out)))
 	}
-	return err
+	return string(out), err
 }
 
 // active reports a systemctl is-active answer ("active" or anything else).
 func active(r runner, unit string) bool {
-	err := r.run(fmt.Sprintf("systemctl is-active --quiet %s", unit))
+	_, err := r.output(fmt.Sprintf("systemctl is-active --quiet %s", unit))
 	return err == nil
+}
+
+// unitStartLine rebuilds the systemd-run command that re-creates a transient
+// unit with its current arguments, from the unit's ExecStart line. systemd
+// forgets a transient unit the moment it is stopped, so the notes switch must
+// save these lines and the dashboard switch must re-run them. Returns ""
+// when the unit is not loaded.
+func unitStartLine(r runner, unit string) string {
+	out, _ := r.output("systemctl show -p ExecStart --value " + unit)
+	i := strings.Index(out, "argv[]=")
+	if i < 0 {
+		return ""
+	}
+	rest := out[i+len("argv[]="):]
+	if j := strings.Index(rest, " ;"); j >= 0 {
+		rest = rest[:j]
+	}
+	argv := strings.Split(strings.TrimSpace(rest), ";")
+	if len(argv) == 0 || argv[0] == "" {
+		return ""
+	}
+	return "systemd-run --unit=" + unit + " --collect " + strings.Join(argv, " ")
 }
 
 // decide returns the action for the current unit states: bring the dashboard
@@ -233,7 +261,7 @@ func apply(r runner, action, dir string) error {
 	if action != "dashboard" && action != "notes" {
 		return fmt.Errorf("unknown action %q", action)
 	}
-	d := strings.ReplaceAll(dir, "'", "'\\''")
+	d := strings.ReplaceAll(dir, "'", `''`)
 	if action == "dashboard" {
 		if err := r.run("systemctl stop xochitl"); err != nil {
 			return err
@@ -243,13 +271,35 @@ func apply(r runner, action, dir string) error {
 		if err := r.run(fmt.Sprintf("'%s/tabloid-show' '%s/dashboard.png'", d, d)); err != nil {
 			return err
 		}
-		if err := r.run("systemctl start tabloid-clock tabloid-sleep"); err != nil {
-			return err
+		// Re-create the transient units from the lines the notes switch saved:
+		// a stopped transient unit is forgotten by systemd, so a plain
+		// `systemctl start` would fail with "Unit ... not found".
+		saved, err := os.ReadFile(filepath.Join(dir, "mode-units"))
+		if err != nil {
+			log.Printf("mode: no saved unit lines (%v); the next push restores the units", err)
+		}
+		for _, line := range strings.Split(string(saved), "\n") {
+			if line = strings.TrimSpace(line); line != "" {
+				if err := r.run(line); err != nil {
+					return err
+				}
+			}
 		}
 		return r.run(fmt.Sprintf("echo dashboard > '%s/mode'", d))
 	}
+	// notes: save how the units were started (their ExecStart argv), then stop
+	// them. Without this the dashboard switch could not bring them back.
+	var saved strings.Builder
+	for _, unit := range []string{"tabloid-clock", "tabloid-sleep"} {
+		if line := unitStartLine(r, unit); line != "" {
+			saved.WriteString(line + "\n")
+		}
+	}
 	if err := r.run("systemctl stop tabloid-clock tabloid-sleep"); err != nil {
 		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "mode-units"), []byte(saved.String()), 0o644); err != nil {
+		log.Printf("mode: cannot save unit lines: %v (the next push restores the units)", err)
 	}
 	if err := r.run("systemctl start xochitl"); err != nil {
 		return err

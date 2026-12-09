@@ -2,6 +2,9 @@ package main
 
 import (
 	"encoding/binary"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -141,16 +144,21 @@ func TestPenProximityCancels(t *testing.T) {
 }
 
 type recRunner struct {
-	cmds []string
-	fail string
+	cmds    []string
+	outputs map[string]string // command -> canned output
 }
 
 func (r *recRunner) run(cmd string) error {
-	r.cmds = append(r.cmds, cmd)
-	if r.fail != "" && len(r.cmds) == 1 && cmd == r.fail {
-		return errFake
-	}
+	_, _ = r.output(cmd)
 	return nil
+}
+
+func (r *recRunner) output(cmd string) (string, error) {
+	r.cmds = append(r.cmds, cmd)
+	if out, ok := r.outputs[cmd]; ok {
+		return out, nil
+	}
+	return "", nil
 }
 
 var errFake = &fakeErr{}
@@ -168,44 +176,78 @@ func TestDecide(t *testing.T) {
 	}
 }
 
-func TestApplyNotesStopsUnitsStartsXochitl(t *testing.T) {
-	r := &recRunner{}
-	if err := apply(r, "notes", "/home/root/tabloid"); err != nil {
+func TestApplyNotesSavesUnitsThenStops(t *testing.T) {
+	r := &recRunner{outputs: map[string]string{
+		"systemctl show -p ExecStart --value tabloid-clock":
+			"{ path=/home/root/tabloid/tabloid-clock ; argv[]=/home/root/tabloid/tabloid-clock;-dir;/home/root/tabloid ; ignore_errors=no ; start_time=[Wed 2026-12-09 13:00:00 UTC] }\n",
+		"systemctl show -p ExecStart --value tabloid-sleep":
+			"{ path=/bin/sh ; argv[]=/bin/sh;/home/root/tabloid/sleep-loop.sh;30;180 ; ignore_errors=no ; start_time=[Wed 2026-12-09 13:00:00 UTC] }\n",
+	}}
+	dir := t.TempDir()
+	if err := apply(r, "notes", dir); err != nil {
 		t.Fatalf("apply(notes): %v", err)
 	}
-	want := []string{
+	saved, err := os.ReadFile(filepath.Join(dir, "mode-units"))
+	if err != nil {
+		t.Fatalf("mode-units not saved: %v", err)
+	}
+	want := "systemd-run --unit=tabloid-clock --collect /home/root/tabloid/tabloid-clock -dir /home/root/tabloid\n" +
+		"systemd-run --unit=tabloid-sleep --collect /bin/sh /home/root/tabloid/sleep-loop.sh 30 180\n"
+	if string(saved) != want {
+		t.Fatalf("saved lines = %q, want %q", saved, want)
+	}
+	joined := strings.Join(r.cmds, "\n")
+	for _, must := range []string{
 		"systemctl stop tabloid-clock tabloid-sleep",
 		"systemctl start xochitl",
-		"echo notes > '/home/root/tabloid/mode'",
-	}
-	if len(r.cmds) != len(want) {
-		t.Fatalf("commands = %v, want %v", r.cmds, want)
-	}
-	for i, w := range want {
-		if r.cmds[i] != w {
-			t.Fatalf("cmd %d = %q, want %q", i, r.cmds[i], w)
+		"echo notes > '" + dir + "/mode'",
+	} {
+		if !strings.Contains(joined, must) {
+			t.Fatalf("apply(notes) missing %q in:\n%s", must, joined)
 		}
 	}
 }
 
-func TestApplyDashboardRedrawsThenStartsUnits(t *testing.T) {
+func TestUnitStartLineParsesExecStart(t *testing.T) {
+	r := &recRunner{outputs: map[string]string{
+		"systemctl show -p ExecStart --value tabloid-clock":
+			"{ path=/bin/sh ; argv[]=/bin/sh;/home/root/tabloid/sleep-loop.sh;30;180 ; ignore_errors=no ; }\n",
+	}}
+	got := unitStartLine(r, "tabloid-clock")
+	want := "systemd-run --unit=tabloid-clock --collect /bin/sh /home/root/tabloid/sleep-loop.sh 30 180"
+	if got != want {
+		t.Fatalf("unitStartLine = %q, want %q", got, want)
+	}
+	if got := unitStartLine(&recRunner{}, "tabloid-clock"); got != "" {
+		t.Fatalf("unloaded unit line = %q, want empty", got)
+	}
+}
+
+func TestApplyDashboardRerunsSavedUnitLines(t *testing.T) {
+	dir := t.TempDir()
+	saved := "systemd-run --unit=tabloid-clock --collect /home/root/tabloid/tabloid-clock -dir /home/root/tabloid\n" +
+		"systemd-run --unit=tabloid-sleep --collect /bin/sh /home/root/tabloid/sleep-loop.sh 30 180\n"
+	if err := os.WriteFile(filepath.Join(dir, "mode-units"), []byte(saved), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	r := &recRunner{}
-	if err := apply(r, "dashboard", "/home/root/tabloid"); err != nil {
+	if err := apply(r, "dashboard", dir); err != nil {
 		t.Fatalf("apply(dashboard): %v", err)
 	}
-	want := []string{
+	joined := strings.Join(r.cmds, "\n")
+	for _, must := range []string{
 		"systemctl stop xochitl",
-		"'/home/root/tabloid/tabloid-show' '/home/root/tabloid/dashboard.png'",
-		"systemctl start tabloid-clock tabloid-sleep",
-		"echo dashboard > '/home/root/tabloid/mode'",
-	}
-	if len(r.cmds) != len(want) {
-		t.Fatalf("commands = %v, want %v", r.cmds, want)
-	}
-	for i, w := range want {
-		if r.cmds[i] != w {
-			t.Fatalf("cmd %d = %q, want %q", i, r.cmds[i], w)
+		"'" + dir + "/tabloid-show' '" + dir + "/dashboard.png'",
+		"systemd-run --unit=tabloid-clock --collect /home/root/tabloid/tabloid-clock -dir /home/root/tabloid",
+		"systemd-run --unit=tabloid-sleep --collect /bin/sh /home/root/tabloid/sleep-loop.sh 30 180",
+		"echo dashboard > '" + dir + "/mode'",
+	} {
+		if !strings.Contains(joined, must) {
+			t.Fatalf("apply(dashboard) missing %q in:\n%s", must, joined)
 		}
+	}
+	if strings.Contains(joined, "systemctl start tabloid-clock") {
+		t.Fatal("must not use systemctl start for transient units (they are forgotten once stopped)")
 	}
 }
 

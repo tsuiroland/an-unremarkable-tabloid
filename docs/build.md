@@ -55,7 +55,7 @@ and EPDC ioctls (shared with the clock daemon). CLI unchanged.
 
 ## 2026-12-09 — tabloid-mode (v2.0 item 4)
 
-- `device/mode` → `bin/tabloid-mode-armv7`, sha256 `793d5abdd9504652…` (cross-compiled
+- `device/mode` → `bin/tabloid-mode-armv7`, sha256 `9bd134afda06627b…` (rev 2: transient units are re-created from saved systemd-run lines, not systemctl start) (cross-compiled
   GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0, -trimpath -ldflags='-s -w').
 - Watcher unit: transient `tabloid-mode` (systemd-run at push, like the clock); it dies
   on reboot, so reboot still returns to the stock UI and the gesture returns with the
