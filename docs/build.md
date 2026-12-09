@@ -24,9 +24,12 @@ Built from source on 2026-12-09 from `device/clock/` (package `main` of module
 - Toolchain: `go version go1.27.4 linux/amd64` (mise)
 - Build command (from `device/`):
   `GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o ../unremarkable/bin/tabloid-clock-armv7 ./clock`
-- sha256 (shipped now — rebuilt 2026-12-09 for the power button in dashboard mode
-  (`power_button_sleep`): short press suspends and hands the tablet to the sleep loop):
-  `09cdf37c2d38a5e7b204704c4ee499740b2e9f0ebb2966180702f1d12fafc06f`
+- sha256 (shipped now — rebuilt 2026-12-09 after the live button test: reacts to any
+  gpio-keys press (firmware sent 102/106 in one capture and 116 in another), registers
+  the button as a wakeup source where the kernel allows it, and sets a 30-minute RTC
+  alarm as the wake safety net before suspending):
+  `5a8660f0e44d05c777a6fd2f1bf4ce643afd1d2563510d6bb8239168932f5d95`
+- sha256 (replaced earlier the same day): `09cdf37c2d38a5e7b204704c4ee499740b2e9f0ebb2966180702f1d12fafc06f`
 - sha256 (replaced, earlier builds of 2026-12-09): `db7cbd061a55fdb701c2856a69284977001a054b5cb4c2c5605acccdcaf8a0fe`
 - sha256 (replaced, earlier builds of 2026-12-09): `811f58b0474d4ea150f46213332a29ea461cd712eb1981bd38e5cfb3f0199438`
 - sha256 (replaced, earlier builds of 2026-12-09): `0e2b66e0d4fedb2a4e427cf1fa4ea6d69b59c99af69d6c0a0424f1b442861736`
