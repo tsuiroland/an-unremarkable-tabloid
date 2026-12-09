@@ -65,6 +65,7 @@ def load_env(base: Path) -> dict[str, str]:
 
 SLEEP_UNIT = "tabloid-sleep"
 CLOCK_UNIT = "tabloid-clock"
+MODE_UNIT = "tabloid-mode"
 
 
 def local_offset() -> int:
@@ -267,6 +268,8 @@ class Tablet:
         self.put(binary, posixpath.join(self.remote_dir, "tabloid-show"), mode="755")
         clock = resources.files("unremarkable").joinpath("bin/tabloid-clock-armv7").read_bytes()
         self.put(clock, posixpath.join(self.remote_dir, "tabloid-clock"), mode="755")
+        mode = resources.files("unremarkable").joinpath("bin/tabloid-mode-armv7").read_bytes()
+        self.put(mode, posixpath.join(self.remote_dir, "tabloid-mode"), mode="755")
         return self.run(f"{shlex.quote(self.remote_dir)}/tabloid-show -info").strip()
 
     def busy(self, on: bool) -> None:
@@ -349,6 +352,43 @@ class Tablet:
         self.run(f"systemctl stop {CLOCK_UNIT} 2>/dev/null; systemctl reset-failed {CLOCK_UNIT} 2>/dev/null; true",
                  check=False)
 
+    def mode(self) -> str:
+        """The on-device mode marker the watcher writes: "notes", "dashboard" or ""."""
+        d = shlex.quote(posixpath.join(self.remote_dir, "mode"))
+        return self.run(f"cat {d} 2>/dev/null", check=False).strip()
+
+    def mode_watcher_active(self) -> bool:
+        """True while the finger-gesture watcher unit is running on the tablet.
+        A notes marker is only honoured while this is true: the marker survives a
+        reboot but the watcher does not, so after a reboot pushes must resume."""
+        return self.run(f"systemctl is-active {MODE_UNIT}", check=False).strip() == "active"
+
+    def start_mode(self, enabled: bool) -> None:
+        """Start the mode watcher (finger long-touch toggles dashboard/notes) as a
+        transient unit, mirroring start_clock: a running watcher is kept while the
+        binary on disk hashes to the marker written at the last start. Never fatal.
+        It dies on reboot, so a reboot still returns the tablet to the stock UI."""
+        if not enabled:
+            return
+        d = shlex.quote(self.remote_dir)
+        binary = shlex.quote(posixpath.join(self.remote_dir, "tabloid-mode"))
+        if self.run(f"systemctl is-active {MODE_UNIT}", check=False).strip() == "active":
+            cur = self.run(f"sha256sum {binary} 2>/dev/null | cut -d' ' -f1", check=False).strip()
+            mark = self.run(f"cat {d}/mode-version 2>/dev/null", check=False).strip()
+            if cur and cur == mark:
+                return  # the running watcher is current
+        self.stop_mode()
+        out = self.run(f"systemd-run --unit={MODE_UNIT} --collect {d}/tabloid-mode -dir {self.remote_dir} "
+                       f"2>&1 || echo __mode_start_failed__", check=False)
+        if "__mode_start_failed__" in out:
+            print(f"warning: mode watcher not started: {out.strip()}", file=sys.stderr)
+            return
+        self.run(f"sha256sum {binary} 2>/dev/null | cut -d' ' -f1 > {d}/mode-version", check=False)
+
+    def stop_mode(self) -> None:
+        self.run(f"systemctl stop {MODE_UNIT} 2>/dev/null; systemctl reset-failed {MODE_UNIT} 2>/dev/null; true",
+                 check=False)
+
     def start_sleeping(self) -> None:
         """(Re)start the sleep loop as a transient unit: it disappears on reboot."""
         # A Windows checkout with autocrlf has CRLF here, which the tablet's shell can't run.
@@ -370,6 +410,7 @@ class Tablet:
                  check=False)
 
     def restore(self) -> None:
+        self.stop_mode()
         self.stop_clock()
         self.stop_sleeping()
         self.run("systemctl start xochitl")

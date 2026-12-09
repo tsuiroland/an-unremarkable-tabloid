@@ -101,7 +101,29 @@ Implemented on rm1-dashboard (in flight, not yet released as v2.0.0):
 
 Still pending (need user decisions or the deferred work):
 
-- Item 4 (on-device mode switch): boot-enabled watcher unit is opt-in; enabling it
-  changes the safety story, so it needs explicit acceptance.
+- Item 6 (pen notes + erase): spike first (Wacom digitizer while the dashboard is up),
+  then the erase mechanism needs a user ruling.
+
+## Item 4 — implemented (2026-12-09 evening)
+
+Deviations from the plan above, both deliberate:
+
+- The gesture is a FINGER held still ≥1.5 s on the touchscreen, not the power
+  button: the button is taken (short = sleep, long = hardware reset below the
+  OS), the rM1 pen has no button, and xochitl ignores finger input entirely —
+  so one gesture works in both modes and collides with nothing. The watcher
+  cancels on movement, a second finger, early release, or pen proximity.
+- The watcher is a TRANSIENT unit started by each push (like tabloid-clock),
+  not a boot-enabled /etc unit: it survives the dashboard↔notes switch in both
+  directions, dies on reboot, and nothing is written outside /home/root. The
+  old "reboot = stock" guarantee is therefore intact; the gesture returns with
+  the next push. This is the accepted trade-off vs. the planned boot-enabled
+  unit (which would have written /etc/systemd/system).
+- Scheduled pushes skip the tablet while the user is in notes mode (marker
+  file `mode` + live watcher check); a manual `tabloid push` always takes the
+  screen back. Notes mode entry from item 6 will share this toggle (spec §6).
+- Config: `[tablet] mode_switch` (default false); the user's config.toml sets
+  it true (user accepted, 2026-12-09 evening). `-toggle=notes|dashboard` on the
+  binary gives the host a scripted switch for tests.
 - Item 6 (pen notes + erase): spike first (Wacom digitizer while the dashboard is up),
   then the erase mechanism needs a user ruling.

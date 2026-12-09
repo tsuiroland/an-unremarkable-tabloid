@@ -31,7 +31,8 @@ DEFAULTS: dict[str, Any] = {
                "name": "zenquotes.io", "file": "quotes.txt"},
     "schedule": {"minutes": 30},
     "tablet": {"host": "10.11.99.1", "user": "root", "remote_dir": "/home/root/tabloid",
-               "sleep": True, "awake_seconds": 180, "power_button_sleep": True},
+               "sleep": True, "awake_seconds": 180, "power_button_sleep": True,
+               "mode_switch": False},
 }
 
 

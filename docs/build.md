@@ -52,3 +52,11 @@ and EPDC ioctls (shared with the clock daemon). CLI unchanged.
 - sha256 (replaced, earlier builds): `b6af5b1dc16fd01fe3e6bda5817a66c073098a34f293e38cd1534e7ad7366f91`
   (after the Task 10 review) and `33c001c4fd1379f08a2b94f84da3362de94e2faf5f7fb4ed98a4502046cb71e2` (after the split)
 - sha256 (replaced, from 2026-12-08): `0cd2898321fa2ae5ecec3fa8c6b88d1ba5fbe6370f9cb35323ac80f975b2b01e`
+
+## 2026-12-09 — tabloid-mode (v2.0 item 4)
+
+- `device/mode` → `bin/tabloid-mode-armv7`, sha256 `793d5abdd9504652…` (cross-compiled
+  GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0, -trimpath -ldflags='-s -w').
+- Watcher unit: transient `tabloid-mode` (systemd-run at push, like the clock); it dies
+  on reboot, so reboot still returns to the stock UI and the gesture returns with the
+  next push. Gated by `[tablet] mode_switch` (default false).

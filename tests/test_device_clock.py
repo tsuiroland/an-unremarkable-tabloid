@@ -346,3 +346,121 @@ def test_draw_failure_restarts_xochitl():
     assert "systemctl start xochitl" in draw, draw
     assert "rc -ne 0" in draw and "was=1" in draw, draw
     assert draw.index("systemctl stop xochitl") < draw.index("tabloid-show") < draw.index("systemctl start xochitl"), draw
+
+
+# --- mode watcher (item 4): start gating, staleness restart, restore, push skip
+
+def _fake_run_responds(t: "FakeTablet") -> None:
+    """Teach the fake's run() about the mode binary/marker probes."""
+    orig = t.run
+
+    def run(command, check=True, stdin=None):  # noqa: ANN001
+        if command.startswith("sha256sum") and "tabloid-mode" in command and "cut" in command:
+            # Intercept (and record) only the sha probe; the marker write command
+            # looks identical but must reach orig for recording.
+            t.commands.append(command)
+            t.runs.append((command, check))
+            t.events.append(("run", command))
+            return t.mode_sha + "\n"
+        if "mode-version" in command and command.startswith("cat"):
+            return t.mode_version_mark + "\n"
+        return orig(command, check=check, stdin=stdin)
+    t.run = run  # type: ignore[assignment]
+
+
+def test_start_mode_disabled_is_noop(tmp_path):
+    t = FakeTablet(tmp_path)
+    t.start_mode(False)
+    assert not [c for c in t.commands if "tabloid-mode" in c]
+
+
+def test_start_mode_starts_once_and_keeps_current(tmp_path):
+    t = FakeTablet(tmp_path)
+    _fake_run_responds(t)
+    t.is_active["tabloid-mode"] = "inactive"
+    t.mode_sha = "mode-sha-1"
+    t.mode_version_mark = ""
+    t.start_mode(True)
+    runs = [c for c in t.commands if "systemd-run" in c and "tabloid-mode" in c]
+    assert len(runs) == 1 and "--unit=tabloid-mode" in runs[0]
+    # marker written at start, like the clock's clock-version
+    assert any("mode-version" in c for c in t.commands)
+    # second call with the watcher already active and the marker matching: no restart
+    t2cmds_before = len(t.commands)
+    t.is_active["tabloid-mode"] = "active"
+    t.mode_version_mark = "mode-sha-1"
+    t.start_mode(True)
+    assert len([c for c in t.commands if "systemd-run" in c and "tabloid-mode" in c]) == 1
+    assert len(t.commands) > t2cmds_before  # probes ran, but no second systemd-run
+
+
+def test_start_mode_restarts_when_binary_newer(tmp_path):
+    t = FakeTablet(tmp_path)
+    _fake_run_responds(t)
+    t.is_active["tabloid-mode"] = "active"
+    t.mode_sha = "mode-sha-2"          # on-disk binary
+    t.mode_version_mark = "mode-sha-1" # marker from the last start: stale
+    t.start_mode(True)
+    stops = [c for c in t.commands if "systemctl stop tabloid-mode" in c]
+    runs = [c for c in t.commands if "systemd-run" in c and "tabloid-mode" in c]
+    assert stops and runs, f"stale watcher must be restarted: {t.commands}"
+
+
+def test_restore_stops_the_mode_watcher(tmp_path):
+    t = FakeTablet(tmp_path)
+    t.restore()
+    assert any("systemctl stop tabloid-mode" in c for c in t.commands)
+    assert any("systemctl start xochitl" in c for c in t.commands)
+
+
+def _push_env(tmp_path, monkeypatch, shown, t):
+    """Common scaffolding for cmd_push tests: config.toml, no SSH, stub build/show."""
+    (tmp_path / "config.toml").write_text(
+        '[location]\nlatitude = 22.3\nlongitude = 114.2\ntimezone = "Asia/Hong_Kong"\n', "utf-8")
+    monkeypatch.setattr(device.Tablet, "connect_when_awake", lambda self, max_wait, say=None: None)
+    monkeypatch.setattr(device.Tablet, "busy", lambda self, on: None)
+    monkeypatch.setattr(device.Tablet, "battery", lambda self: {"level": 90, "charging": True})
+    monkeypatch.setattr(device.Tablet, "wifi", lambda self: {"state": "up", "rssi": None})
+    monkeypatch.setattr(device.Tablet, "show", lambda self, png, extra=None: shown.setdefault("shown", png))
+    monkeypatch.setattr(device.Tablet, "start_mode", lambda self, enabled: shown.setdefault("mode", enabled))
+
+    def fake_build(base, battery=None, at=None, wifi=None):
+        out = base / "out"
+        out.mkdir(exist_ok=True)
+        panel = out / "dashboard.png"
+        panel.write_bytes(b"\x89PNGpanel")
+        return panel, out / "preview.png"
+    monkeypatch.setattr(cli, "build", fake_build)
+
+
+def test_scheduled_push_skips_notes_mode(tmp_path, monkeypatch):
+    """quiet_offline (the timer) + notes marker + live watcher -> no takeover."""
+    shown: dict = {}
+    _push_env(tmp_path, monkeypatch, shown, None)
+    t = FakeTablet(tmp_path)
+    monkeypatch.setattr(device.Tablet, "mode", lambda self: "notes")
+    monkeypatch.setattr(device.Tablet, "mode_watcher_active", lambda self: True)
+    a = argparse.Namespace(dir=tmp_path, demo=False, battery_pct=None, at=None)
+    cli.cmd_push(a, quiet_offline=True)
+    assert "shown" not in shown, "a notes-mode tablet must not be pushed over"
+
+
+def test_manual_push_ignores_notes_mode(tmp_path, monkeypatch):
+    shown: dict = {}
+    _push_env(tmp_path, monkeypatch, shown, None)
+    monkeypatch.setattr(device.Tablet, "mode", lambda self: "notes")
+    monkeypatch.setattr(device.Tablet, "mode_watcher_active", lambda self: True)
+    a = argparse.Namespace(dir=tmp_path, demo=False, battery_pct=None, at=None)
+    cli.cmd_push(a, quiet_offline=False)
+    assert "shown" in shown, "a manual push must take the screen back"
+
+
+def test_stale_notes_marker_after_reboot_does_not_skip(tmp_path, monkeypatch):
+    """Marker survives a reboot but the watcher does not -> pushes resume."""
+    shown: dict = {}
+    _push_env(tmp_path, monkeypatch, shown, None)
+    monkeypatch.setattr(device.Tablet, "mode", lambda self: "notes")
+    monkeypatch.setattr(device.Tablet, "mode_watcher_active", lambda self: False)
+    a = argparse.Namespace(dir=tmp_path, demo=False, battery_pct=None, at=None)
+    cli.cmd_push(a, quiet_offline=True)
+    assert "shown" in shown, "a stale notes marker without the watcher must not skip"

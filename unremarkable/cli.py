@@ -100,6 +100,12 @@ def cmd_push(a: argparse.Namespace, quiet_offline: bool = False) -> None:
         sys.exit(str(e))
     try:
         t.busy(True)  # keep it awake while we render and upload
+        if quiet_offline and t.mode() == "notes" and t.mode_watcher_active():
+            # The user switched to the stock notes UI on the device; a scheduled
+            # push must not yank the screen away from them. A manual `tabloid
+            # push` still takes over (explicit intent at the host).
+            log("user is in notes mode on the tablet; skipping this push")
+            return
         battery = t.battery()  # read first, so a low battery gets the charge-me screen
         try:
             wifi = t.wifi()     # link state for the footer, not fatal if it fails
@@ -125,6 +131,7 @@ def cmd_push(a: argparse.Namespace, quiet_offline: bool = False) -> None:
             if f.exists():
                 extra[name] = f.read_bytes()
         t.show(panel.read_bytes(), extra)
+        t.start_mode(bool(cfg["tablet"].get("mode_switch")))
         log("dashboard updated on the tablet" + (" (sleeping until the next refresh)" if t.sleep else ""))
     except device.TabletError as e:
         if quiet_offline:
