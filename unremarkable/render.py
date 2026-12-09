@@ -234,6 +234,8 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
         geom["clock"] = [box["x"], box["y"], box["width"], box["height"]] if box else None
         geom["font_size"] = page.evaluate(
             "() => parseInt(getComputedStyle(document.querySelector('#clock')).fontSize, 10)")
+        pbox = page.locator("#power-phrase").bounding_box()
+        geom["phrase"] = [pbox["x"], pbox["y"], pbox["width"], pbox["height"]] if pbox else None
         sbox = page.locator("#status").bounding_box()
         geom["status"] = [sbox["x"], sbox["y"], sbox["width"], sbox["height"]] if sbox else None
         geom["status_font_size"] = page.evaluate(
@@ -291,17 +293,28 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
             lh = float(geom.get("footer_line_h") or 0) or sfont * 1.25
             # Uniform 1ch cells: the daemon's verified blit path. Proportional
             # advances are a v2.0 follow-up (docs/specs/...-v2.md).
+            # 19px cells: at least the widest glyph of the two words ('w'), so
+            # letters never collide; 7 cells = 133px, the slot's template width.
             _, scw, sch, sband, ncell, _adv = make_glyphs(sfont, out_dir / "status-glyphs.png",
                                                           STATUS_GLYPHS, font=("Inter", 500),
-                                                          line_h=lh, color="#3a3a3a")
-            sx, sy, sw, sh = geom["status"]
-            asc, _desc = (geom.get("ink") or [0, 0])
-            # An empty inline-block sits baseline-down; giving it this height puts
-            # its ink top exactly on the phrase's ink top (same font, same baseline).
-            h_css = round(sband + asc)
-            scells = (sx, sy + sband, round(sw), sch)
+                                                          line_h=lh, color="#3a3a3a",
+                                                          span_css="width: 19px; text-align: center;")
+            # Baseline-exact placement: the phrase's content box bottom is the
+            # baseline + font descent; the word's ink top is asc above the same
+            # baseline. Both from measured boxes and canvas ink metrics, so the
+            # word sits on the phrase's line instead of near it.
+            asc, desc = (geom.get("ink") or [0, 0])
+            pb = geom.get("phrase")
+            if pb:
+                baseline = pb[1] + pb[3] - desc
+                x0 = pb[0] + pb[2] + 10  # the gap after the phrase
+                y0 = baseline - asc
+            else:
+                sx, sy, sw, sh = geom["status"]
+                x0, y0 = sx, sy + sband
+            scells = (x0, y0, 7 * scw, sch)
             px, py, pw2, ph2 = to_panel_rect(scells, rotate, w, h)
             cj["status"] = {"x": px, "y": py, "w": pw2, "h": ph2}
-            cj["status_cw"], cj["status_ch"], cj["status_h_css"] = scw, sch, h_css
+            cj["status_cw"], cj["status_ch"] = scw, sch
         (out_dir / "clock.json").write_text(json.dumps(cj, indent=2) + "\n", "utf-8")
     return panel, preview
