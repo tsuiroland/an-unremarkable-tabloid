@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import base64
 import datetime as dt
+import email.utils
 import html
 import re
 import urllib.request
@@ -57,34 +58,106 @@ def _text(el: ET.Element | None) -> str:
     return html.unescape(re.sub(r"<[^>]+>", "", (el.text or "") if el is not None else "")).strip()
 
 
-def headlines(feeds: list[dict[str, Any] | str], per_feed: int = 4) -> list[dict[str, Any]]:
-    """[{name, items: [{title, source}]}] for each RSS or Atom feed."""
+def _parse_date(el, atom) -> dt.datetime | None:
+    """Aware datetime from an RSS <pubDate> or Atom <published>/<updated>; None if missing/unparsable.
+
+    Naive results are treated as UTC so every timestamp is comparable with an aware `now`.
+    """
+    raw, iso = None, False
+    if atom:
+        raw = el.findtext(f"{atom}published") or el.findtext(f"{atom}updated")
+        iso = True
+    if not raw:
+        raw = el.findtext("pubDate")
+        iso = False
+    if not raw:
+        return None
+    raw = raw.strip()
+    try:
+        d = dt.datetime.fromisoformat(raw) if iso else email.utils.parsedate_to_datetime(raw)
+    except (TypeError, ValueError):
+        return None
+    if d is None:
+        return None
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=dt.timezone.utc)
+    return d
+
+
+def _nownews(category: int, limit: int) -> list[dict[str, Any]]:
+    """Now News JSON API -> [{title, source, published}] with `publishDate` epoch ms (or s) as UTC."""
+    data = get_json("https://newsapi1.now.com/pccw-news-api/api/getNewsList",
+                    {"category": category, "pageNo": 1, "pageSize": limit})
+    items = []
+    for n in data or []:
+        ts = n.get("publishDate")
+        published = None
+        if isinstance(ts, (int, float)) and ts > 0:
+            seconds = ts / 1000 if ts > 1e11 else ts  # > 1e11 means milliseconds
+            try:
+                published = dt.datetime.fromtimestamp(seconds, dt.timezone.utc)
+            except (OverflowError, OSError, ValueError):  # malformed timestamp -> undated, not fatal
+                published = None
+        items.append({"title": (n.get("title") or "").strip(), "source": "Now 新聞",
+                      "published": published})
+    return items
+
+
+def headlines(feeds: list[dict[str, Any] | str], per_feed: int = 4,
+              max_age_hours: int | None = None, now: dt.datetime | None = None) -> list[dict[str, Any]]:
+    """[{name, items: [{title, source, published}]}] for each RSS, Atom or Now News feed.
+
+    With `max_age_hours`, items older than the window (or without a parsable timestamp) are
+    dropped and the rest sorted newest first; a feed that loads with zero in-window items is
+    kept with items == []. A feed that fails to load is skipped; if all fail, the last error
+    is raised.
+    """
+    if now is None:
+        now = dt.datetime.now().astimezone()
+    window = None if max_age_hours is None else now - dt.timedelta(hours=max_age_hours)
     out, failed = [], None
     for f in feeds:
         f = {"url": f} if isinstance(f, str) else f
         try:
-            root = ET.fromstring(_get(f["url"]))
+            if f.get("kind") == "nownews":
+                name = f.get("name") or "Now 新聞"
+                parsed = [(it["title"], it["source"], it["published"])
+                          for it in _nownews(int(f.get("category", 119)), max(20, per_feed))]
+            else:
+                root = ET.fromstring(_get(f["url"]))
+                atom = "{http://www.w3.org/2005/Atom}"
+                entries = root.findall(".//item") or root.findall(f".//{atom}entry")
+                name = f.get("name") or _text(root.find("channel/title")) or _text(root.find(f"{atom}title"))
+                parsed = []
+                for e in entries:
+                    title = _text(e.find("title")) or _text(e.find(f"{atom}title"))
+                    source = _text(e.find("source"))
+                    if source and title.endswith(" - " + source):  # Google News appends " - Publisher"
+                        title = title[: -len(source) - 3]
+                    parsed.append((title, source, _parse_date(e, atom)))
         except Exception as e:  # noqa: BLE001 - skip a dead feed, keep the others
             failed = e
             continue
-        atom = "{http://www.w3.org/2005/Atom}"
-        entries = root.findall(".//item") or root.findall(f".//{atom}entry")
-        name = f.get("name") or _text(root.find("channel/title")) or _text(root.find(f"{atom}title"))
         items: list[dict[str, Any]] = []
-        seen: list[set[str]] = []
-        for e in entries:
-            if len(items) >= per_feed:
-                break
-            title = _text(e.find("title")) or _text(e.find(f"{atom}title"))
-            source = _text(e.find("source"))
-            if source and title.endswith(" - " + source):  # Google News appends " - Publisher"
-                title = title[: -len(source) - 3]
+        seen: list[set[str]] = []      # word sets of the kept stories (non-empty only)
+        titles: set[str] = set()       # exact repeats are always dropped
+        for title, source, published in parsed:
+            if not title or title in titles:
+                continue
             words = set(re.findall(r"\w{4,}", title.lower()))
-            if not title or any(len(words & w) >= 0.5 * min(len(words), len(w)) for w in seen if w):
+            # A title without a run of 4+ word characters (short Chinese
+            # headlines) has nothing to compare: it is never a duplicate.
+            if words and any(len(words & w) >= 0.5 * min(len(words), len(w)) for w in seen):
                 continue  # same story from another outlet
-            seen.append(words)
-            items.append({"title": title, "source": source})
-        out.append({"name": name, "items": items})
+            if window is not None and (published is None or published < window):
+                continue  # outside the window, or undated: never shown as fresh
+            titles.add(title)
+            if words:
+                seen.append(words)
+            items.append({"title": title, "source": source, "published": published})
+        if window is not None:
+            items.sort(key=lambda it: it["published"], reverse=True)
+        out.append({"name": name, "items": items[:per_feed]})
     if failed and not out:
         raise failed
     return out

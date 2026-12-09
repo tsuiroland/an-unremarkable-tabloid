@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"
+     xmlns:content="http://purl.org/rss/1.0/modules/content/"
+     xmlns:media="http://search.yahoo.com/mrss/">
+  <channel>
+    <title>Poorly Drawn Lines</title>
+    <link>https://poorlydrawnlines.com/</link>
+    <item>
+      <title>Espresso Cloud Accounting</title>
+      <link>https://poorlydrawnlines.com/comic/3/</link>
+      <pubDate>Tue, 08 Dec 2026 07:30:00 +0800</pubDate>
+      <content:encoded><![CDATA[<p>Espresso Cloud Accounting</p><img src="https://example.invalid/pdl/i3.png" alt="Espresso Cloud Accounting"/>]]></content:encoded>
+    </item>
+    <item>
+      <title>Trapped in a Tube</title>
+      <link>https://poorlydrawnlines.com/comic/0/</link>
+      <pubDate>Tue, 08 Dec 2026 15:30:00 +0800</pubDate>
+      <content:encoded><![CDATA[<p>Trapped in a Tube</p><img src="https://example.invalid/pdl/i0.png" alt="Trapped in a Tube"/>]]></content:encoded>
+    </item>
+    <item>
+      <title>Sleepy Badger Philosophy</title>
+      <link>https://poorlydrawnlines.com/comic/1/</link>
+      <pubDate>Fri, 20 Nov 2026 09:00:00 +0800</pubDate>
+      <content:encoded><![CDATA[<p>Sleepy Badger Philosophy</p><img src="https://example.invalid/pdl/i1.png" alt="Sleepy Badger Philosophy"/>]]></content:encoded>
+    </item>
+    <item>
+      <title>Robot Sandwich Ethics</title>
+      <link>https://poorlydrawnlines.com/comic/2/</link>
+      <pubDate>Tue, 10 Nov 2026 09:00:00 +0800</pubDate>
+      <content:encoded><![CDATA[<p>Robot Sandwich Ethics</p><img src="https://example.invalid/pdl/i2.png" alt="Robot Sandwich Ethics"/>]]></content:encoded>
+    </item>
+      <item>
+      <title>Martian Carousel Audit</title>
+      <link>https://poorlydrawnlines.com/comic/4/</link>
+      <pubDate>Sun, 15 Nov 2026 09:00:00 +0800</pubDate>
+      <media:content url="https://example.invalid/pdl/i4.png" type="image/png" medium="image"/>
+      <description><![CDATA[<p>Martian Carousel Audit</p>]]></description>
+    </item>
+    <item>
+      <title>Underground Umbrella Repair</title>
+      <link>https://poorlydrawnlines.com/comic/5/</link>
+      <pubDate>Thu, 05 Nov 2026 09:00:00 +0800</pubDate>
+      <description><![CDATA[<p>Underground Umbrella Repair</p><img src="https://example.invalid/pdl/i5.png" alt="Underground Umbrella Repair"/>]]></description>
+    </item>
+</channel>
+</rss>

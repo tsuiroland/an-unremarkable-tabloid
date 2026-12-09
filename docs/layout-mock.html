@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>rM1 dashboard — layout mock v2 (landscape 1872×1404)</title>
+<!--
+  Design mock for docs/layout.md (v2: month view + daily comic). Not the product template.
+  Re-render:
+  chromium --headless=new --disable-gpu --hide-scrollbars --window-size=1872,1404 \
+    --screenshot=docs/layout-mock.png file:///home/roland_tsui/Projects/an-unremarkable-tabloid/docs/layout-mock.html
+-->
+<style>
+  @font-face { font-family: "Fraunces"; src: url("../unremarkable/fonts/fraunces-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; }
+  @font-face { font-family: "Fraunces"; src: url("../unremarkable/fonts/fraunces-latin-wght-italic.woff2") format("woff2"); font-weight: 100 900; font-style: italic; }
+  @font-face { font-family: "Inter"; src: url("../unremarkable/fonts/inter-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1872px; height: 1404px; background: #fff; color: #000; overflow: hidden; }
+  body { font-family: "Inter", "Noto Sans CJK HK", sans-serif; font-size: 24px; line-height: 1.25;
+         -webkit-font-smoothing: antialiased; font-feature-settings: "tnum" 1; }
+  .page { position: absolute; inset: 48px; display: flex; flex-direction: column; }
+
+  /* ---- header: 180 px ---- */
+  header { display: flex; justify-content: space-between; align-items: flex-start; height: 180px; border-bottom: 5px solid #000; }
+  .title { font-family: "Fraunces"; font-style: italic; font-weight: 420; font-size: 84px; line-height: 1; margin-top: 60px; }
+  .right { text-align: right; }
+  .date { font-size: 24px; letter-spacing: 4px; text-transform: uppercase; font-weight: 600; margin-bottom: 4px; }
+  .date b { font-family: "Fraunces"; font-weight: 700; font-size: 28px; letter-spacing: 0; text-transform: none; }
+  #clock { width: 600px; height: 150px; font-family: "Fraunces"; font-weight: 700; font-size: 150px; line-height: 150px;
+           text-align: right; font-variant-numeric: tabular-nums; letter-spacing: -6px; }
+
+  /* ---- body: three columns ---- */
+  main { flex: 1; display: grid; grid-template-columns: 580px 560px 592px; column-gap: 22px; min-height: 0; padding-top: 24px; }
+  .col { border-right: 1.5px solid #000; padding: 0 22px 0 0; display: flex; flex-direction: column; min-height: 0; }
+  .col:nth-child(2) { padding-left: 22px; }
+  .col:last-child { border-right: 0; padding: 0 0 0 22px; }
+  .kicker { font-size: 20px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase; color: #3a3a3a; padding-bottom: 4px; margin-bottom: 6px; border-bottom: 1.5px solid #000; }
+
+  /* weather */
+  .now { display: flex; align-items: center; gap: 20px; height: 190px; }
+  .temp { font-family: "Fraunces"; font-weight: 640; font-size: 190px; line-height: .82; letter-spacing: -8px; }
+  .temp sup { font-size: 76px; vertical-align: top; position: relative; top: 10px; letter-spacing: 0; }
+  .feels, .aqi { font-size: 25px; color: #3a3a3a; margin-top: 6px; }
+  .aqi b { color: #000; font-weight: 700; }
+  .hours { display: grid; grid-template-columns: repeat(10, 1fr); margin-top: 18px; text-align: center; }
+  .hour .t { font-size: 19px; color: #6e6e6e; font-weight: 600; }
+  .hour .i { height: 40px; line-height: 40px; font-size: 32px; }
+  .hour .d { font-size: 23px; font-weight: 640; }
+  .days { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-top: 16px; }
+  .day { border: 1.5px solid #000; border-radius: 10px; padding: 8px 10px; text-align: center; }
+  .day .n { font-size: 19px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; }
+  .day .i { font-size: 30px; line-height: 40px; }
+  .day .hl { font-size: 21px; font-weight: 600; }
+  .day .hl span { color: #6e6e6e; font-weight: 500; }
+
+  /* daily comic */
+  .comic { margin-top: auto; }
+  .comic .box { height: 300px; border: 1.5px solid #000; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+                flex-direction: column; color: #3a3a3a; gap: 12px; }
+  .comic .box b { font-family: "Fraunces"; font-style: italic; font-weight: 500; font-size: 30px; color: #000; }
+  .comic .cap { font-size: 20px; color: #6e6e6e; margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* month view */
+  .month .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+  .month .head .name { font-family: "Fraunces"; font-weight: 700; font-size: 40px; line-height: 1; }
+  .month .head .yr { font-size: 24px; color: #6e6e6e; font-weight: 600; letter-spacing: 2px; }
+  .grid { display: grid; grid-template-columns: repeat(7, 1fr); }
+  .grid .wd { font-size: 18px; font-weight: 700; letter-spacing: 2px; text-align: center; color: #3a3a3a; padding-bottom: 6px; border-bottom: 1.5px solid #000; }
+  .cell { height: 90px; border-bottom: 1px solid #c8c8c8; border-right: 1px solid #c8c8c8; padding: 6px 8px; position: relative; }
+  .cell:nth-child(7n) { border-right: 0; }
+  .cell .dn { font-size: 22px; font-weight: 600; text-align: right; }
+  .cell .dots { position: absolute; left: 8px; bottom: 8px; font-size: 14px; letter-spacing: 3px; }
+  .cell.out { color: #b0b0b0; }
+  .cell.hol .dn { color: #3a3a3a; font-style: italic; }
+  .cell.today { background: #000; color: #fff; }
+  .cell.today .dn { color: #fff; font-weight: 700; }
+  h2 { font-size: 22px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase; padding-bottom: 4px; margin: 18px 0 4px; border-bottom: 1.5px solid #000; }
+  .ev { display: grid; grid-template-columns: 88px 1fr; column-gap: 10px; padding: 7px 0; font-size: 26px; line-height: 1.2; }
+  .ev .when { color: #3a3a3a; font-weight: 600; font-size: 21px; padding-top: 4px; white-space: nowrap; }
+  .ev .what { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .tmr { margin-top: auto; font-size: 22px; color: #3a3a3a; padding-top: 8px; border-top: 1.5px solid #000; }
+  .tmr b { color: #000; }
+
+  /* news */
+  .feed { margin-bottom: 6px; }
+  .hl { font-size: 23px; line-height: 27px; height: 27px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  footer { display: flex; justify-content: space-between; font-size: 22px; color: #3a3a3a; font-weight: 500;
+           padding-top: 12px; margin-top: 16px; border-top: 5px solid #000; height: 56px; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header>
+    <div class="title">The Tsui Times</div>
+    <div class="right">
+      <div class="date">Tuesday · <b>December 8</b></div>
+      <div id="clock">17:30</div>
+    </div>
+  </header>
+
+  <main>
+    <!-- column 1: weather + daily comic -->
+    <div class="col">
+      <div class="now"><svg width="140" height="140" viewBox="0 0 100 100" fill="none" stroke="#000" stroke-width="3.5" stroke-linejoin="round"><path d="M25 62a15 15 0 0 1 2-29.9A22 22 0 0 1 69 27a17 17 0 0 1 8 32.5"/><path d="M30 62h40a10 10 0 0 0 0-20a10 10 0 0 0-2 .2A18 18 0 0 0 33 40a11 11 0 0 0-3 22z" fill="#fff"/></svg><div class="temp">21<sup>°C</sup></div></div>
+      <div class="feels">Feels like 20° · Cloudy today, 10% rain</div>
+      <div class="aqi">AQI <b>45</b> Moderate (Mong Kok)</div>
+      <div class="hours">
+        <div class="hour"><div class="t">18</div><div class="i">☁</div><div class="d">21°</div></div>
+        <div class="hour"><div class="t">19</div><div class="i">☁</div><div class="d">20°</div></div>
+        <div class="hour"><div class="t">20</div><div class="i">☁</div><div class="d">20°</div></div>
+        <div class="hour"><div class="t">21</div><div class="i">☁</div><div class="d">19°</div></div>
+        <div class="hour"><div class="t">22</div><div class="i">☁</div><div class="d">19°</div></div>
+        <div class="hour"><div class="t">23</div><div class="i">☁</div><div class="d">18°</div></div>
+        <div class="hour"><div class="t">00</div><div class="i">☁</div><div class="d">18°</div></div>
+        <div class="hour"><div class="t">01</div><div class="i">☁</div><div class="d">18°</div></div>
+        <div class="hour"><div class="t">02</div><div class="i">☁</div><div class="d">18°</div></div>
+        <div class="hour"><div class="t">03</div><div class="i">☁</div><div class="d">17°</div></div>
+      </div>
+      <div class="days">
+        <div class="day"><div class="n">Wed</div><div class="i">☁</div><div class="hl">23° <span>/ 17°</span></div></div>
+        <div class="day"><div class="n">Thu</div><div class="i">☀</div><div class="hl">24° <span>/ 18°</span></div></div>
+        <div class="day"><div class="n">Fri</div><div class="i">☂</div><div class="hl">22° <span>/ 16°</span></div></div>
+        <div class="day"><div class="n">Sat</div><div class="i">☁</div><div class="hl">20° <span>/ 14°</span></div></div>
+        <div class="day"><div class="n">Sun</div><div class="i">☀</div><div class="hl">21° <span>/ 15°</span></div></div>
+      </div>
+      <div class="comic">
+        <div class="kicker">Daily laugh · changes 08:30</div>
+        <div class="box">
+          <svg width="110" height="110" viewBox="0 0 100 100" fill="none" stroke="#000" stroke-width="4"><circle cx="50" cy="50" r="42"/><circle cx="35" cy="40" r="4" fill="#000" stroke="none"/><circle cx="65" cy="40" r="4" fill="#000" stroke="none"/><path d="M28 58c6 12 38 12 44 0" stroke-linecap="round"/></svg>
+          <div><b>War and Peas</b> · “The Grim Reaper's day off”</div>
+          <div style="font-size:20px">placeholder — the real comic image is fetched at render time</div>
+        </div>
+        <div class="cap">Source order: War and Peas → Poorly Drawn Lines → They Can Talk → XKCD</div>
+      </div>
+    </div>
+
+    <!-- column 2: month view + today -->
+    <div class="col">
+      <div class="month">
+        <div class="head"><div class="name">December 2026</div><div class="yr">WEEK 50</div></div>
+        <div class="grid">
+          <div class="wd">SUN</div><div class="wd">MON</div><div class="wd">TUE</div><div class="wd">WED</div><div class="wd">THU</div><div class="wd">FRI</div><div class="wd">SAT</div>
+          <div class="cell out"><div class="dn">29</div></div><div class="cell out"><div class="dn">30</div></div><div class="cell"><div class="dn">1</div></div><div class="cell"><div class="dn">2</div><div class="dots">●</div></div><div class="cell"><div class="dn">3</div></div><div class="cell"><div class="dn">4</div><div class="dots">●●</div></div><div class="cell"><div class="dn">5</div></div>
+          <div class="cell"><div class="dn">6</div></div><div class="cell"><div class="dn">7</div></div><div class="cell today"><div class="dn">8</div><div class="dots">●●●●</div></div><div class="cell"><div class="dn">9</div><div class="dots">●●</div></div><div class="cell"><div class="dn">10</div><div class="dots">●</div></div><div class="cell"><div class="dn">11</div><div class="dots">●</div></div><div class="cell"><div class="dn">12</div></div>
+          <div class="cell"><div class="dn">13</div></div><div class="cell"><div class="dn">14</div></div><div class="cell"><div class="dn">15</div><div class="dots">●</div></div><div class="cell"><div class="dn">16</div></div><div class="cell"><div class="dn">17</div><div class="dots">●●</div></div><div class="cell"><div class="dn">18</div><div class="dots">●</div></div><div class="cell"><div class="dn">19</div></div>
+          <div class="cell"><div class="dn">20</div></div><div class="cell"><div class="dn">21</div><div class="dots">●</div></div><div class="cell"><div class="dn">22</div></div><div class="cell"><div class="dn">23</div></div><div class="cell"><div class="dn">24</div><div class="dots">●</div></div><div class="cell hol"><div class="dn">25</div><div class="dots">●</div></div><div class="cell hol"><div class="dn">26</div><div class="dots">●</div></div>
+          <div class="cell"><div class="dn">27</div></div><div class="cell"><div class="dn">28</div></div><div class="cell"><div class="dn">29</div></div><div class="cell"><div class="dn">30</div></div><div class="cell"><div class="dn">31</div><div class="dots">●</div></div><div class="cell out"><div class="dn">1</div></div><div class="cell out"><div class="dn">2</div></div>
+        </div>
+      </div>
+      <h2>Today · Tue 8</h2>
+      <div class="ev"><div class="when">09:30</div><div class="what">Standup</div></div>
+      <div class="ev"><div class="when">11:00</div><div class="what">Design review — dashboard template</div></div>
+      <div class="ev"><div class="when">14:00</div><div class="what">1:1 with Sam</div></div>
+      <div class="ev"><div class="when">19:30</div><div class="what">Team sync</div></div>
+      <div class="tmr">Tomorrow: <b>10:00</b> Dentist · <b>15:00</b> Budget call with Finance</div>
+    </div>
+
+    <!-- column 3: news, past 3 h -->
+    <div class="col">
+      <div class="feed"><div class="kicker">CNN · past 3 h</div>
+        <div class="hl">Analysts split on whether the rate cut lands before the spring</div>
+        <div class="hl">Coastal cities brace for the year's highest tide this weekend</div>
+        <div class="hl">Chipmakers pledge new fabs as demand outstrips forecasts</div>
+        <div class="hl">Talks resume over a framework for the shared rail corridor</div>
+        <div class="hl">Storm system weakens after leaving thousands without power</div>
+        <div class="hl">Museum returns a disputed sculpture after 40-year loan</div>
+        <div class="hl">Startups bet on smaller models as inference costs fall</div>
+        <div class="hl">Wintry mix expected to slow evening commutes in the north</div>
+        <div class="hl">League expands review rules after two disputed calls</div>
+        <div class="hl">Harbor cleanup reaches the halfway mark ahead of schedule</div>
+      </div>
+      <div class="feed"><div class="kicker">RTHK 即時新聞 · 過去 3 小時</div>
+        <div class="hl">政府公布新一年度財政預算初步框架</div>
+        <div class="hl">市建局啟動兩個舊區重建項目諮詢</div>
+        <div class="hl">機場客運量回復至疫情前八成水平</div>
+        <div class="hl">環保團體促請加強管制即棄塑膠</div>
+        <div class="hl">港股收市上升 成交額逾千億</div>
+        <div class="hl">教育局推初中人工智能課程先導計劃</div>
+        <div class="hl">醫管局提醒市民接種季節性流感疫苗</div>
+        <div class="hl">西九文化區冬季節目本周開鑼</div>
+        <div class="hl">運輸署檢討過海隧道分流安排</div>
+        <div class="hl">科學園初創融資額創新高</div>
+      </div>
+      <div class="feed"><div class="kicker">Now 新聞 · 過去 3 小時</div>
+        <div class="hl">李家超：繼續全力支持國際調解院落戶香港</div>
+        <div class="hl">警方搗破洗黑錢集團 涉款約三億元</div>
+        <div class="hl">寒潮週末抵港 天文台料市區降至十二度</div>
+        <div class="hl">區議會討論夜經濟 延長商場營業時間</div>
+        <div class="hl">港鐵星期日維修 東涌綫服務調整</div>
+        <div class="hl">學界游泳比賽刷新兩項紀錄</div>
+        <div class="hl">房屋協會推出過渡房屋新申請期</div>
+        <div class="hl">消委會測試十八款暖風機安全表現</div>
+        <div class="hl">大嶼山登山徑完成路段維修重開</div>
+        <div class="hl">本地樂團周末舉行露天音樂會</div>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div>Updated 17:30 · USB power · clock ticking</div>
+    <div>Tablet 100 % · reMarkable 1</div>
+  </footer>
+</div>
+<script>
+  window.addEventListener('load', () => {
+    const cols = [...document.querySelectorAll('.col')].map(c => `${c.scrollHeight}/${c.clientHeight}`);
+    const ck = document.querySelector('#clock').getBoundingClientRect();
+    const box = document.querySelector('.comic .box').getBoundingClientRect();
+    document.title = `MOCK cols(scroll/client)=${cols.join(' ')} clock=${Math.round(ck.x)},${Math.round(ck.y)},${Math.round(ck.width)},${Math.round(ck.height)} comicbox=${Math.round(box.width)}x${Math.round(box.height)} page=${document.documentElement.scrollWidth}x${document.documentElement.scrollHeight}`;
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,206 @@
+package epdc
+
+import (
+	"encoding/binary"
+	"fmt"
+	"image"
+	"os"
+	"syscall"
+	"unsafe"
+)
+
+const (
+	fbiogetVScreeninfo = 0x4600
+	fbiogetFScreeninfo = 0x4602
+
+	// _IOW('F', 0x2E, struct mxcfb_update_data) with sizeof == 72 on ARM32.
+	mxcfbSendUpdate = 0x4048462E
+	// _IOWR('F', 0x2F, struct mxcfb_update_marker_data) with sizeof == 8.
+	mxcfbWaitForUpdateComplete = 0xC008462F
+
+	WaveDU    = 1
+	WaveGC16  = 2
+	WaveGL16  = 3
+	WaveA2    = 4
+	WaveA2In  = 9
+	WaveA2Out = 10
+
+	ModePartial = 0
+	ModeFull    = 1
+
+	tempUseAmbient = 0x1000
+	updateMarker   = 0x7d45
+
+	varScreeninfoSize = 160
+	fixScreeninfoSize = 68
+)
+
+type Rect struct{ Top, Left, Width, Height uint32 }
+
+type Screen struct {
+	Xres, Yres, XresVirtual, Yoffset, Bpp, LineLength uint32
+}
+
+type mxcfbRect struct{ Top, Left, Width, Height uint32 }
+
+type updateData struct {
+	UpdateRegion mxcfbRect
+	WaveformMode uint32
+	UpdateMode   uint32
+	UpdateMarker uint32
+	Temp         int32
+	Flags        uint32
+	DitherMode   int32
+	QuantBit     int32
+	// struct mxcfb_alt_buffer_data
+	AltPhysAddr uint32
+	AltWidth    uint32
+	AltHeight   uint32
+	AltRegion   mxcfbRect
+}
+
+type updateMarkerData struct {
+	Marker        uint32
+	CollisionTest uint32
+}
+
+type FB struct {
+	f      *os.File
+	screen Screen
+}
+
+func Open(path string) (*FB, error) {
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return nil, err
+	}
+	s, err := readScreen(f)
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return &FB{f: f, screen: s}, nil
+}
+
+func (fb *FB) Close() {
+	if fb.f != nil {
+		fb.f.Close()
+	}
+}
+
+func (fb *FB) Info() Screen {
+	return fb.screen
+}
+
+// WriteRect writes the rows of g that fall inside [top, top+dy) x [left, left+dx)
+// into the framebuffer, encoding per the screen depth (dx, dy = g's own size).
+// Only those rows are touched; the rest of the framebuffer is left alone.
+//
+// g is indexed with ABSOLUTE panel coordinates: g.GrayAt(x, y) is read for
+// x in [left, left+dx) and y in [top, top+dy), so g's bounds must cover that
+// rectangle — pass a full-screen image (tabloid-show) or one whose bounds start
+// at (left, top) (the clock daemon).
+func (fb *FB) WriteRect(g *image.Gray, top, left int) error {
+	s := fb.screen
+	b := g.Bounds()
+	dy, dx := b.Dy(), b.Dx()
+	if top < 0 || left < 0 || dy <= 0 || dx <= 0 ||
+		top+dy > int(s.Yres) || left+dx > int(s.Xres) {
+		return fmt.Errorf("WriteRect: %dx%d at (%d,%d) outside %dx%d screen",
+			dx, dy, left, top, s.Xres, s.Yres)
+	}
+	if left < b.Min.X || top < b.Min.Y || left+dx > b.Max.X || top+dy > b.Max.Y {
+		return fmt.Errorf("WriteRect: image bounds %v do not cover x[%d,%d) y[%d,%d)",
+			b, left, left+dx, top, top+dy)
+	}
+	bytesPP := int(s.Bpp / 8)
+	row := make([]byte, dx*bytesPP)
+	for y := top; y < top+dy; y++ {
+		for x := left; x < left+dx; x++ {
+			v := g.GrayAt(x, y).Y
+			p := int((x - left) * bytesPP)
+			switch bytesPP {
+			case 1:
+				row[p] = v
+			case 2: // RGB565, little endian
+				binary.LittleEndian.PutUint16(row[p:], Gray565(v))
+			case 4: // XRGB8888
+				row[p], row[p+1], row[p+2], row[p+3] = v, v, v, 0xff
+			default:
+				return fmt.Errorf("unsupported framebuffer depth %d bpp", s.Bpp)
+			}
+		}
+		offset := (int64(s.Yoffset)+int64(y))*int64(s.LineLength) + int64(left)*int64(bytesPP)
+		if _, err := fb.f.WriteAt(row, offset); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (fb *FB) Update(r Rect, waveform, mode uint32) error {
+	upd := updateData{
+		UpdateRegion: mxcfbRect{
+			Top:    r.Top,
+			Left:   r.Left,
+			Width:  r.Width,
+			Height: r.Height,
+		},
+		WaveformMode: waveform,
+		UpdateMode:   mode,
+		UpdateMarker: updateMarker,
+		Temp:         tempUseAmbient,
+	}
+	if err := ioctl(fb.f.Fd(), mxcfbSendUpdate, unsafe.Pointer(&upd)); err != nil {
+		return fmt.Errorf("MXCFB_SEND_UPDATE: %w", err)
+	}
+	wait := updateMarkerData{Marker: updateMarker}
+	// The wait's own error is ignored on purpose (as tabloid-show always has):
+	// the update was already sent, the EPDC reports marker collisions here
+	// while the frame still completes, and the daemon re-blits the whole rect
+	// at the next tick anyway.
+	_ = ioctl(fb.f.Fd(), mxcfbWaitForUpdateComplete, unsafe.Pointer(&wait))
+	return nil
+}
+
+// Gray565 maps an 8-bit grey level to the RGB565 value the EPDC driver
+// expects for a neutral grey. Floor-scaled 5/6/5 bits: R=B=v*31/255,
+// G=v*63/255. Gray565(0)=0x0000, Gray565(128)=0x7BEF, Gray565(255)=0xFFFF.
+func Gray565(v uint8) uint16 {
+	r := uint16(v) * 31 / 255
+	g := uint16(v) * 63 / 255
+	b := uint16(v) * 31 / 255
+	return r<<11 | g<<5 | b
+}
+
+func ioctl(fd uintptr, req uintptr, arg unsafe.Pointer) error {
+	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, fd, req, uintptr(arg))
+	if errno != 0 {
+		return errno
+	}
+	return nil
+}
+
+func readScreen(f *os.File) (Screen, error) {
+	var v [varScreeninfoSize]byte
+	var x [fixScreeninfoSize + 32]byte // slack in case of a larger fix struct
+	if err := ioctl(f.Fd(), fbiogetVScreeninfo, unsafe.Pointer(&v[0])); err != nil {
+		return Screen{}, fmt.Errorf("FBIOGET_VSCREENINFO: %w", err)
+	}
+	if err := ioctl(f.Fd(), fbiogetFScreeninfo, unsafe.Pointer(&x[0])); err != nil {
+		return Screen{}, fmt.Errorf("FBIOGET_FSCREENINFO: %w", err)
+	}
+	le := binary.LittleEndian
+	s := Screen{
+		Xres:        le.Uint32(v[0:]),
+		Yres:        le.Uint32(v[4:]),
+		XresVirtual: le.Uint32(v[8:]),
+		Yoffset:     le.Uint32(v[20:]),
+		Bpp:         le.Uint32(v[24:]),
+		LineLength:  le.Uint32(x[44:]),
+	}
+	if s.LineLength == 0 {
+		s.LineLength = s.XresVirtual * s.Bpp / 8
+	}
+	return s, nil
+}

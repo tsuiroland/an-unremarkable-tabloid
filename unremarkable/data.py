@@ -11,7 +11,7 @@ import datetime as dt
 import random
 import urllib.request
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
 from unremarkable.http import TIMEOUT, USER_AGENT, get_json
@@ -52,6 +52,44 @@ US_AQI = [(50, "Good"), (100, "Moderate"), (150, "Unhealthy for sensitive groups
           (200, "Unhealthy"), (300, "Very unhealthy"), (10_000, "Hazardous")]
 EU_AQI = [(20, "Good"), (40, "Fair"), (60, "Moderate"), (80, "Poor"),
           (100, "Very poor"), (10_000, "Extremely poor")]
+
+
+def grid_range(year: int, month: int, week_start: int = 6) -> tuple[dt.date, dt.date]:
+    """The month view's grid span: the `week_start` weekday on/before the 1st
+    (Python weekday: Mon=0 … Sun=6) through the day before the next `week_start`
+    after the month ends — whole weeks covering every day of the month."""
+    week_start %= 7  # review fix (b): an out-of-range value (e.g. 13) must not run
+    # the weekday scan to date overflow — 13 behaves exactly like 6 (Sunday)
+    first = dt.date(year, month, 1)
+    first -= dt.timedelta(days=(first.weekday() - week_start) % 7)
+    nxt = dt.date(year + (month == 12), month % 12 + 1, 1)
+    while nxt.weekday() != week_start:
+        nxt += dt.timedelta(days=1)
+    return first, nxt - dt.timedelta(days=1)
+
+
+def month_grid(by_day: dict[dt.date, list], year: int, month: int, today: dt.date,
+               week_start: int = 6, holidays: Iterable[dt.date] = ()) -> dict[str, Any]:
+    """The month view: rows of 7 cells over grid_range. Each cell carries everything
+    the template needs — day number, in-month flag, today, holiday, event count
+    (uncapped; the template shows at most four dots)."""
+    first, last = grid_range(year, month, week_start)
+    # normalise holidays: a datetime is a date subclass (needs .date() to match a
+    # plain date cell); config files may still hand over ISO strings
+    hol = {h.date() if isinstance(h, dt.datetime)
+           else (h if isinstance(h, dt.date) else dt.date.fromisoformat(str(h)))
+           for h in holidays}
+    weeks, day = [], first
+    while day <= last:
+        row = []
+        for _ in range(7):
+            row.append({"day": day.day, "date": day, "in_month": day.month == month,
+                        "today": day == today, "holiday": day in hol,
+                        "events": len(by_day.get(day, []))})
+            day += dt.timedelta(days=1)
+        weeks.append(row)
+    return {"name": dt.date(year, month, 1).strftime("%B"), "year": year,
+            "week": today.isocalendar().week, "weeks": weeks}
 
 
 def geocode(name: str) -> dict[str, Any]:
@@ -164,7 +202,8 @@ def air_quality(cfg: dict[str, Any], env: dict[str, str] | None = None) -> dict[
             "scale": "US AQI" if scale == "us" else "EU AQI", "source": "model estimate"}
 
 
-def calendar(cfg: dict[str, Any], tz: ZoneInfo, today: dt.date) -> dict[str, Any] | None:
+def calendar(cfg: dict[str, Any], tz: ZoneInfo, today: dt.date,
+             span: tuple[dt.date, dt.date] | None = None) -> dict[str, Any] | None:
     cal_cfg = cfg.get("calendar", {})
     urls = [u for u in cal_cfg.get("ics_urls", []) if u]
     if not urls:
@@ -173,9 +212,19 @@ def calendar(cfg: dict[str, Any], tz: ZoneInfo, today: dt.date) -> dict[str, Any
     import recurring_ical_events
 
     days_ahead = int(cal_cfg.get("days_ahead", 3))
-    start = dt.datetime.combine(today, dt.time.min, tz)
-    end = start + dt.timedelta(days=days_ahead + 1)
-    events, errors = [], []
+    if span is None:  # the month grid, widened to cover today + days_ahead
+        first, last = grid_range(today.year, today.month, int(cal_cfg.get("week_start", 6)))
+        span = (first, max(last, today + dt.timedelta(days=days_ahead)))
+    # Span dates are inclusive on both ends (ruling 2026-12-08): fetch from
+    # span[0] 00:00 to (span[1] + 1 day) 00:00 in tz so the last day is covered.
+    start = dt.datetime.combine(span[0], dt.time.min, tz)
+    end = dt.datetime.combine(span[1] + dt.timedelta(days=1), dt.time.min, tz)
+    # events: every event in the span — feeds by_day, so the month dots never lose
+    # a day's events as the wall clock advances. listed: the same minus what is
+    # already over — feeds today/upcoming exactly as before.
+    events: list[dict] = []
+    listed: list[dict] = []
+    errors = []
     for url in urls:
         try:
             req = urllib.request.Request(url.replace("webcal://", "https://", 1),
@@ -191,25 +240,34 @@ def calendar(cfg: dict[str, Any], tz: ZoneInfo, today: dt.date) -> dict[str, Any
                     s = s.astimezone(tz) if s.tzinfo else s.replace(tzinfo=tz)
                     sday, when = s.date(), s
                 e_end = ev.get("DTEND").dt if ev.get("DTEND") else None
+                over = False
                 if isinstance(e_end, dt.datetime):
                     e_end = e_end.astimezone(tz) if e_end.tzinfo else e_end.replace(tzinfo=tz)
-                    if e_end < dt.datetime.now(tz):
-                        continue  # already over
-                events.append({"day": sday, "start": when, "all_day": all_day,
-                               "title": str(ev.get("SUMMARY", "(no title)")).strip(),
-                               "time": "All day" if all_day else fmt_time(when)})
+                    over = e_end < dt.datetime.now(tz)  # already over
+                entry = {"day": sday, "start": when, "all_day": all_day,
+                         "title": str(ev.get("SUMMARY", "(no title)")).strip(),
+                         "time": "All day" if all_day else fmt_time(when)}
+                events.append(entry)
+                if not over:
+                    listed.append(entry)
         except Exception as e:  # noqa: BLE001 - one bad feed must not kill the render
             errors.append(f"{type(e).__name__}: {e}"[:120])
 
     events.sort(key=lambda e: (e["day"], not e["all_day"], e["start"] or start))
+    listed.sort(key=lambda e: (e["day"], not e["all_day"], e["start"] or start))
     by_day: dict[dt.date, list] = {}
     for e in events:
         by_day.setdefault(e["day"], []).append(e)
+    listed_by_day: dict[dt.date, list] = {}
+    for e in listed:
+        listed_by_day.setdefault(e["day"], []).append(e)
     upcoming = []
     for i in range(1, days_ahead + 1):
         day = today + dt.timedelta(days=i)
-        upcoming.append({"date": day, "label": day_label(day, today), "events": by_day.get(day, [])})
-    return {"today": by_day.get(today, []), "upcoming": upcoming, "errors": errors}
+        upcoming.append({"date": day, "label": day_label(day, today),
+                         "events": listed_by_day.get(day, [])})
+    return {"today": listed_by_day.get(today, []), "upcoming": upcoming, "errors": errors,
+            "by_day": by_day}
 
 
 def notes(path: Path) -> list[str]:
@@ -239,7 +297,9 @@ def fmt_time(t: dt.datetime) -> str:
 
 
 def fmt_hour(t: dt.datetime) -> str:
-    return t.strftime("%I %p").lstrip("0")
+    # 24-hour label ("06", "22"): two characters, so the hourly strip cells
+    # never wrap the way "10 AM" did (and it is how Hong Kong reads a clock).
+    return t.strftime("%H")
 
 
 def day_label(day: dt.date, today: dt.date) -> str:
@@ -281,13 +341,21 @@ def glance(cfg: dict[str, Any], now: dt.datetime, ctx: dict[str, Any]) -> dict[s
     }
 
 
+def at_time(now: dt.datetime, at: dt.time | None) -> dt.datetime:
+    """`--at HH:MM` pretends it is HH:MM:00.000 — never HH:MM plus whatever
+    second the preview happened to run at (screen picks and windows care)."""
+    if at is None:
+        return now
+    return now.replace(hour=at.hour, minute=at.minute, second=0, microsecond=0)
+
+
 def collect(cfg: dict[str, Any], base: Path, battery: dict[str, Any] | None = None,
             at: dt.time | None = None) -> dict[str, Any]:
     """Gather everything for one render. `battery` comes from the tablet; `at`
     pretends it's that time of day (for previewing the timed screens)."""
     from unremarkable import screens
     from unremarkable.device import load_env
-    from unremarkable.sources import extras
+    from unremarkable.sources import comic, extras
     from unremarkable.sources.sports import sports
     from unremarkable.sources.ticktick import tasks
 
@@ -302,8 +370,7 @@ def collect(cfg: dict[str, Any], base: Path, battery: dict[str, Any] | None = No
         tz_name = cfg["location"].get("timezone", "auto")
         tz = ZoneInfo(tz_name) if tz_name != "auto" else dt.datetime.now().astimezone().tzinfo
     now = dt.datetime.now(tz)
-    if at:
-        now = now.replace(hour=at.hour, minute=at.minute)
+    now = at_time(now, at)
     ctx["now"] = now
     ctx["updated"] = fmt_time(now)
     ctx["battery"] = battery if cfg["battery"].get("show", True) else None
@@ -317,13 +384,19 @@ def collect(cfg: dict[str, Any], base: Path, battery: dict[str, Any] | None = No
             ctx[key] = None
             ctx["problems"].append(f"{label} unavailable ({type(e).__name__})")
 
-    ctx["xkcd"] = ctx["onthisday"] = ctx["headlines"] = None
-    if cfg["xkcd"].get("enabled") and screen in ("morning", "night"):
-        soft("xkcd", "XKCD", extras.xkcd)
-    if cfg["onthisday"].get("enabled") and screen == "night":
-        soft("onthisday", "On this day", extras.on_this_day, now.date(), int(cfg["onthisday"]["items"]))
-    if cfg["headlines"].get("enabled") and cfg["headlines"].get("feeds") and screen == "morning":
-        soft("headlines", "Headlines", extras.headlines, cfg["headlines"]["feeds"], int(cfg["headlines"]["per_feed"]))
+    # Task 6: xkcd, on-this-day and the glance panel are retired — the keys
+    # stay in the context (as None) so templates keep rendering, but nothing
+    # fetches them any more. The daily comic runs on every screen; headlines
+    # per ledger ruling 8 Dec 2026 (progress.md): morning/day/night, never
+    # lowbattery. (Spec §9 ruling 1 covered morning+day only; the ledger
+    # ruling supersedes it.)
+    ctx["xkcd"] = ctx["onthisday"] = ctx["glance"] = None
+    soft("comic", "Comic", comic.for_page, cfg, now, base)
+    if cfg["headlines"].get("enabled") and screen in ("morning", "day", "night"):
+        soft("headlines", "Headlines", extras.headlines, cfg["headlines"]["feeds"],
+             int(cfg["headlines"]["per_feed"]), int(cfg["headlines"].get("max_age_hours", 3)), now)
+    else:
+        ctx["headlines"] = None
 
     if cfg.get("air_quality", {}).get("enabled", True):
         try:
@@ -338,6 +411,35 @@ def collect(cfg: dict[str, Any], base: Path, battery: dict[str, Any] | None = No
         ctx["problems"].append(f"Calendar unavailable ({type(e).__name__})")
     if ctx["calendar"] and ctx["calendar"]["errors"]:
         ctx["problems"].append("A calendar feed could not be read")
+
+    # Task 6: the month view is built from the calendar's by_day index — every
+    # event in the fetch span, so the dots never vanish as the day advances —
+    # and survives a dead calendar with an empty grid.
+    cal = ctx["calendar"]
+    cal_cfg = cfg.get("calendar", {})
+    try:
+        ctx["month"] = month_grid(cal["by_day"] if cal else {}, now.year, now.month, now.date(),
+                                  int(cal_cfg.get("week_start", 6)), cal_cfg.get("holidays", []))
+    except (ValueError, TypeError, KeyError) as e:  # noqa: BLE001 - a malformed
+        # [calendar] config (bad holiday string, non-int week_start) degrades
+        # like every other source: an empty grid plus a problems note.
+        ctx["month"] = month_grid({}, now.year, now.month, now.date())
+        ctx["problems"].append(f"Calendar config unreadable ({type(e).__name__})")
+
+    # The list under the grid: today's filtered events (calendar['today'] drops
+    # what is already over — orchestrator ruling, 8 Dec 2026) on morning/day,
+    # tomorrow's events from by_day on night. other_line summarises the other
+    # day: its first two events as {time, title}. No calendar -> both empty.
+    list_day = "tomorrow" if screen == "night" else "today"
+    tomorrow = now.date() + dt.timedelta(days=1)
+    if cal:
+        listed = cal["today"] if list_day == "today" else cal["by_day"].get(tomorrow, [])
+        other_day = cal["by_day"].get(tomorrow, []) if list_day == "today" else cal["today"]
+    else:
+        listed, other_day = [], []
+    ctx["list_day"] = list_day
+    ctx["list_events"] = (listed or [])[:4]
+    ctx["other_line"] = [{"time": e["time"], "title": e["title"]} for e in (other_day or [])[:2]]
 
     try:
         ctx["sports"] = sports(cfg, tz)
@@ -355,8 +457,6 @@ def collect(cfg: dict[str, Any], base: Path, battery: dict[str, Any] | None = No
     today = now.date()
     ctx["due_today"] = [i for i in items if i["due"] and i["due"].date() <= today]
     ctx["due_tomorrow"] = [i for i in items if i["due"] and i["due"].date() <= today + dt.timedelta(days=1)]
-
-    ctx["glance"] = glance(cfg, now, ctx) if cfg["glance"].get("enabled") and screen == "day" else None
 
     n = cfg.get("notes", {})
     ctx["notes_title"] = n.get("title", "Notes")

@@ -13,21 +13,24 @@ DEFAULTS: dict[str, Any] = {
     "glance": {"enabled": True, "workday": "09:30-19:00"},
     "xkcd": {"enabled": True},
     "onthisday": {"enabled": True, "items": 3},
-    "headlines": {"enabled": True, "per_feed": 4, "feeds": [
+    "headlines": {"enabled": True, "per_feed": 4, "max_age_hours": 3, "feeds": [
         {"name": "Hacker News", "url": "https://hnrss.org/frontpage?points=50"},
         {"name": "World", "url": "https://feeds.bbci.co.uk/news/world/rss.xml"},
     ]},
+    "comic": {"enabled": True, "change_at": "08:30",
+              "sources": ["warandpeas", "pdl", "theycantalk", "xkcd"], "max_age_hours": 24},
+    "clock": {"waveform": "A2", "clean_minutes": 15, "tick_on_battery": True},
     "location": {"name": "", "latitude": None, "longitude": None, "timezone": "auto"},
     "units": {"temperature": "fahrenheit", "aqi": "us"},
     "air_quality": {"enabled": True},
-    "calendar": {"ics_urls": [], "days_ahead": 3},
+    "calendar": {"ics_urls": [], "days_ahead": 3, "week_start": 6, "holidays": []},
     "ticktick": {"enabled": False, "lists": [], "only_due": False, "days_ahead": 2, "max_items": 7},
     "sports": [],
     "notes": {"file": "notes.md", "title": "Notes"},
     "quotes": {"enabled": True, "file": "quotes.txt"},
     "schedule": {"minutes": 30},
     "tablet": {"host": "10.11.99.1", "user": "root", "remote_dir": "/home/root/tabloid",
-               "sleep": True, "awake_seconds": 180},
+               "sleep": True, "awake_seconds": 180, "power_button_sleep": True},
 }
 
 

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Example Atom Feed</title>
+  <id>urn:uuid:example-feed</id>
+  <updated>2026-12-08T09:30:00Z</updated>
+  <entry>
+    <title>Harbour festival opens weekend programme</title>
+    <id>urn:uuid:example-entry-1</id>
+    <updated>2026-12-08T09:10:00Z</updated>
+  </entry>
+</feed>

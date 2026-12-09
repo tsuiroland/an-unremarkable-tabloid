@@ -11,6 +11,65 @@ the last page stays on the screen, because e-ink needs no power to hold an image
 
 <sub>Rendered with `tabloid preview --demo` (sample data). On the tablet it's 16 shades of grey at 226 dpi.</sub>
 
+<!-- ===================== FORK SECTION (rm1-dashboard-impl) — added by this fork; upstream text below is unchanged ===================== -->
+
+## This fork: an rM1 wall dashboard
+
+This fork (branch `rm1-dashboard`) turns a reMarkable 1 into a landscape wall dashboard
+for one deployment: "The Tsui Times", Hong Kong. It shows:
+
+- **Weather** for Hong Kong (Open-Meteo): now, feels-like, AQI, hourly strip, 5-day cards
+- **Month-view calendar** (any iCal link, including public holidays): event dots per day,
+  today's events below the grid, tomorrow's line on the night screen
+- **A per-minute clock**: a Go daemon (`tabloid-clock`) blits HH:MM into the clock rect with
+  A2 partial updates (~240 ms, no full-page flash); a regional GC16 clean every 15 minutes
+  clears ghosting. On battery it keeps ticking while `clock.tick_on_battery` is true (the
+  default; ~13 %/h awake) — set it false for deep sleep and a 30-minute snapshot instead
+- **Headlines** from CNN, RTHK 即時新聞 and Now 新聞 — 10 per feed, past 3 hours only
+- **A daily comic** ("Daily laugh") that changes at 08:30
+
+![The fork's dashboard: weather, month view, headlines and a daily comic](docs/dashboard-demo.png)
+
+<sub>Rendered with `tabloid preview --demo --at 17:30` (sample data), 1872×1404 landscape.</sub>
+
+How it runs: the host pushes the page over Wi-Fi (`192.168.50.177`) every 30 minutes via the
+systemd user timer `tabloid-refresh.timer`; USB (`10.11.99.1`) is only used for setup and
+maintenance. Nothing persistent is installed on the tablet — everything lives under
+`/home/root/tabloid` or in transient units, so **a reboot returns the tablet to stock**.
+Battery drain per mode and how to measure it: [docs/battery.md](docs/battery.md).
+
+### Install in six commands
+
+```sh
+git clone <this-repo> && cd an-unremarkable-tabloid   # 1. get the code
+uv sync                                              # 2. dependencies (uv installs Python)
+uv run tabloid init --city "Hong Kong" --celsius     # 3. writes config.toml
+# 4. edit config.toml: tablet.host = "192.168.50.177", tablet.key, calendar.ics_urls
+#    (start from docs/config.example.toml; the iCal secret address is a secret — never commit it)
+RM_HOST=10.11.99.1 uv run tabloid tablet setup       # 5. over USB: key, notebook backup, binaries
+uv run tabloid push                                  # 6. over Wi-Fi: the dashboard appears
+uv run tabloid schedule install                      # the 30-minute timer (tabloid-refresh.timer)
+```
+
+### Change the layout
+
+The layout's source of truth is [docs/layout.md](docs/layout.md) (v2), with the mock
+`docs/layout-mock.html`. To change it: edit `docs/layout.md` and the mock, mirror the change
+in `unremarkable/templates/dashboard.html`, then `uv run tabloid preview` and check the
+clock-rect test (`uv run pytest -q tests/test_clock_geometry.py` — the rect is measured, so
+moving `#clock` is safe). Full procedure: docs/layout.md §8.
+
+### Undo
+
+- **Screen off / stock UI**: short-press the power button to sleep the tablet while the
+  dashboard is up (press again to wake; the next refresh wakes and redraws it); `uv run
+  tabloid tablet restore` stops our units and brings the stock UI back; a reboot always does
+- `uv run tabloid tablet restore` — stop our units, bring the stock UI back
+- `uv run tabloid tablet uninstall` — remove everything tabloid put on the tablet
+- or just reboot the tablet — nothing of ours survives a reboot
+
+<!-- ===================== END FORK SECTION — upstream content continues below ===================== -->
+
 ### It changes through the day
 
 | Morning (until 9:30) | Day | Night (from 9:30 PM) | Battery low |

@@ -15,6 +15,7 @@ import os
 import posixpath
 import re
 import shlex
+import sys
 import time
 from importlib import resources
 from pathlib import Path
@@ -63,6 +64,7 @@ def load_env(base: Path) -> dict[str, str]:
 
 
 SLEEP_UNIT = "tabloid-sleep"
+CLOCK_UNIT = "tabloid-clock"
 
 
 def local_offset() -> int:
@@ -203,8 +205,10 @@ class Tablet:
             "echo battery=$(cat $d/capacity)% && echo charging=$(cat $d/status) && break; done;"
             "echo wifi_ip=$(ip -4 -o addr show wlan0 2>/dev/null | awk '{print $4}');"
             "echo free_home=$(df -h /home | awk 'NR==2{print $4}');"
-            f"echo installed=$(test -x {self.remote_dir}/tabloid-show && echo yes || echo no);"
-            f"echo sleep_loop=$(systemctl is-active {SLEEP_UNIT})"
+            f"echo installed=$(test -x {self.remote_dir}/tabloid-show && "
+            f"test -x {self.remote_dir}/tabloid-clock && echo yes || echo no);"
+            f"echo sleep_loop=$(systemctl is-active {SLEEP_UNIT});"
+            f"echo clock=$(systemctl is-active {CLOCK_UNIT})"
         )
         out = self.run(script, check=False)
         return dict(ln.split("=", 1) for ln in out.splitlines() if "=" in ln)
@@ -238,6 +242,8 @@ class Tablet:
         binary = resources.files("unremarkable").joinpath(f"bin/{show_binary(model)}").read_bytes()
         self.run(f"mkdir -p {shlex.quote(self.remote_dir)}")
         self.put(binary, posixpath.join(self.remote_dir, "tabloid-show"), mode="755")
+        clock = resources.files("unremarkable").joinpath("bin/tabloid-clock-armv7").read_bytes()
+        self.put(clock, posixpath.join(self.remote_dir, "tabloid-clock"), mode="755")
         return self.run(f"{shlex.quote(self.remote_dir)}/tabloid-show -info").strip()
 
     def busy(self, on: bool) -> None:
@@ -245,11 +251,16 @@ class Tablet:
         f = shlex.quote(posixpath.join(self.remote_dir, "busy"))
         self.run(f"mkdir -p {shlex.quote(self.remote_dir)} && touch {f}" if on else f"rm -f {f}", check=False)
 
-    def show(self, png: bytes) -> str:
+    def show(self, png: bytes, extra: dict[str, bytes] | None = None) -> str:
         d = shlex.quote(self.remote_dir)
-        if self.run(f"test -x {d}/tabloid-show && echo yes", check=False).strip() != "yes":
+        # Both binaries must be present: an install made before the clock existed
+        # would otherwise never receive tabloid-clock, and start_clock() would fail.
+        if self.run(f"test -x {d}/tabloid-show && test -x {d}/tabloid-clock && echo yes",
+                    check=False).strip() != "yes":
             self.install()
         self.put(png, posixpath.join(self.remote_dir, "dashboard.png"))
+        for name, data in (extra or {}).items():  # clock.json, the glyph atlas, ...
+            self.put(data, posixpath.join(self.remote_dir, name))
         # Stop the normal UI so it doesn't paint over the dashboard, then draw.
         draw = f"{d}/tabloid-show {d}/dashboard.png"
         if is_rm2(self.model()):
@@ -261,15 +272,59 @@ class Tablet:
                 "if [ $rc -ne 0 ] && [ $was = 1 ]; then systemctl start xochitl; fi; exit $rc"
             ).strip()
         else:
+            # A tablet-side watchdog makes the stop/draw sequence safe even if this
+            # SSH session dies in between (Wi-Fi drop, the host process killed):
+            # 180 s later, if neither the stock UI nor one of our units is running,
+            # xochitl comes back instead of a frozen screen.
+            self.run(
+                "nohup sh -c 'sleep 180; systemctl is-active --quiet xochitl || "
+                f"systemctl is-active --quiet {SLEEP_UNIT} || "
+                f"systemctl is-active --quiet {CLOCK_UNIT} || "
+                "systemctl start xochitl' >/dev/null 2>&1 &",
+                check=False)
+            # Same guard as the rM2 path: a failed draw must not leave a frozen
+            # screen with xochitl stopped.
             out = self.run(
-                "if systemctl is-active --quiet xochitl; then systemctl stop xochitl; sleep 2; fi; "
-                f"{draw}"
+                "was=0; if systemctl is-active --quiet xochitl; then was=1; systemctl stop xochitl; sleep 2; fi; "
+                f"{draw}; rc=$?; "
+                "if [ $rc -ne 0 ] && [ $was = 1 ]; then systemctl start xochitl; fi; exit $rc"
             ).strip()
         if self.sleep:
             self.start_sleeping()
         else:
             self.stop_sleeping()
+        # Last, and never fatal: the sleep loop must be managed even if the clock
+        # unit cannot start (e.g. systemd 259 pre-checks the executable).
+        self.start_clock()  # the daemon decides by power state whether to tick
         return out
+
+    def start_clock(self) -> None:
+        """(Re)start the clock daemon as a transient unit: it disappears on reboot.
+        A failed start is logged, not raised — it must never abort a push.
+        A running daemon is kept while the binary on disk hashes to the marker
+        written at the last start; a swapped binary (different hash, or no
+        marker) gets a restart so the new code takes effect."""
+        binary = shlex.quote(posixpath.join(self.remote_dir, "tabloid-clock"))
+        if self.run(f"systemctl is-active {CLOCK_UNIT}", check=False).strip() == "active":
+            cur = self.run(f"sha256sum {binary} 2>/dev/null | cut -d' ' -f1", check=False).strip()
+            mark = self.run(f"cat {shlex.quote(posixpath.join(self.remote_dir, 'clock-version'))} 2>/dev/null",
+                            check=False).strip()
+            if cur and cur == mark:
+                return  # the running daemon is current
+        self.stop_clock()
+        d = shlex.quote(self.remote_dir)
+        out = self.run(f"systemd-run --unit={CLOCK_UNIT} --collect {d}/tabloid-clock -dir {d} "
+                       f"2>&1 || echo __clock_start_failed__", check=False)
+        if "__clock_start_failed__" in out:
+            print(f"warning: clock not started: {out.strip()}", file=sys.stderr)
+            return
+        # Marker for the next push: which binary this process was started from.
+        self.run(f"sha256sum {binary} 2>/dev/null | cut -d' ' -f1 > "
+                 f"{d}/clock-version", check=False)
+
+    def stop_clock(self) -> None:
+        self.run(f"systemctl stop {CLOCK_UNIT} 2>/dev/null; systemctl reset-failed {CLOCK_UNIT} 2>/dev/null; true",
+                 check=False)
 
     def start_sleeping(self) -> None:
         """(Re)start the sleep loop as a transient unit: it disappears on reboot."""
@@ -292,6 +347,7 @@ class Tablet:
                  check=False)
 
     def restore(self) -> None:
+        self.stop_clock()
         self.stop_sleeping()
         self.run("systemctl start xochitl")
 
