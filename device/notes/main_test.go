@@ -18,7 +18,7 @@ func testPen() *penState {
 			"undo":  {X: 140, Y: 420, W: 60, H: 40},
 			"clear": {X: 220, Y: 420, W: 60, H: 40},
 		},
-		ScaleX: 0.5, ScaleY: 0.5, // 2096 raw -> 1404 px (rM1 digitizer)
+		ScalePX: 0.5, ScalePY: 0.5, // raw Y -> panel X, raw X -> panel Y (swapped frame)
 		MaxPressure: 2047,
 		Writing:     true,
 	}
@@ -26,26 +26,32 @@ func testPen() *penState {
 
 func TestRawCoordinatesScaleToPanel(t *testing.T) {
 	p := testPen()
-	p.step(ev(evAbs, absX, 400))   // 400 * 0.5 = 200
-	p.step(ev(evAbs, absY, 600))   // 600 * 0.5 = 300
+	p.step(ev(evAbs, absX, 400)) // 400 * 0.5 = 200
+	p.step(ev(evAbs, absY, 600)) // raw Y -> panel X
 	p.step(ev(evKey, btnToolPen, 1))
-	p.step(ev(evKey, btnTouch, 1)) // inside the quadrant, writing on
-	act, pt := p.step(ev(evSyn, synReport, 0))
-	_ = act
+	if act, _ := p.step(ev(evKey, btnToolPen, 1)); act != actNone {
+		t.Fatalf("repeated proximity = %v, want none", act)
+	}
 	if p.x != 400 || p.y != 600 {
 		t.Fatalf("raw pos lost: %d,%d", p.x, p.y)
 	}
-	// The stroke must have started at the panel point (200, 300).
+	// raw (400,600) lands at the swapped panel point (300,200).
+	act, startPt := p.step(ev(evKey, btnTouch, 1))
+	if act != actStrokeStart {
+		t.Fatalf("touch = %v, want actStrokeStart", act)
+	}
+	if startPt.X != 300 || startPt.Y != 200 {
+		t.Fatalf("start point = (%d,%d), want (300,200)", startPt.X, startPt.Y)
+	}
 	if !p.stroking {
 		t.Fatal("pen touch inside the quadrant while writing must start a stroke")
 	}
-	_ = pt
 }
 
 func TestChipTapReturnsAction(t *testing.T) {
 	p := testPen()
-	p.step(ev(evAbs, absX, 180)) // panel (90, ?) -> inside the draw chip (60..120)
-	p.step(ev(evAbs, absY, 880)) // panel (440) -> chip y band 420..460
+	p.step(ev(evAbs, absY, 180)) // raw Y 180 -> panel X 90: inside the draw chip (60..120)
+	p.step(ev(evAbs, absX, 880)) // raw X 880 -> panel Y 440: chip band 420..460
 	p.step(ev(evKey, btnToolPen, 1))
 	act, _ := p.step(ev(evKey, btnTouch, 1))
 	if act != actToggleNotes {
@@ -61,8 +67,8 @@ func TestChipTapReportedRegardlessOfMode(t *testing.T) {
 	// lives in handle() — see notesDaemon.handle.
 	p := testPen()
 	p.Writing = false
-	p.step(ev(evAbs, absX, 320)) // panel (160,440) -> undo chip
-	p.step(ev(evAbs, absY, 880))
+	p.step(ev(evAbs, absY, 320)) // raw Y 320 -> panel X 160: undo chip
+	p.step(ev(evAbs, absX, 880)) // raw X 880 -> panel Y 440
 	p.step(ev(evKey, btnToolPen, 1))
 	act, _ := p.step(ev(evKey, btnTouch, 1))
 	if act != actUndo {
@@ -79,8 +85,8 @@ func TestStrokeLifecycle(t *testing.T) {
 	if act != actStrokeStart {
 		t.Fatalf("touch-down inside the quadrant = %v, want actStrokeStart", act)
 	}
-	if startPt.X != 200 || startPt.Y != 300 || startPt.W != 1 {
-		t.Fatalf("stroke start = %v, want (200,300) w=1 (pressure still 0)", startPt)
+	if startPt.X != 300 || startPt.Y != 200 || startPt.W != 1 {
+		t.Fatalf("stroke start = %v, want (300,200) w=1 (pressure still 0)", startPt)
 	}
 	if act, _ := p.step(ev(evSyn, synReport, 0)); act != actNone {
 		t.Fatalf("syn after the start = %v, want actNone", act)
@@ -90,8 +96,8 @@ func TestStrokeLifecycle(t *testing.T) {
 	if act != actStrokeMove {
 		t.Fatalf("move while stroking = %v, want actStrokeMove", act)
 	}
-	if pt.X != 250 || pt.Y != 300 { // 500*0.5, 600*0.5
-		t.Fatalf("move point = %v, want (250,300)", pt)
+	if pt.X != 300 || pt.Y != 250 { // raw X 500 -> panel Y 250; raw Y 600 -> panel X 300
+		t.Fatalf("move point = (%d,%d), want (300,250)", pt.X, pt.Y)
 	}
 	if pt.W != 2 { // 1 + 3*1024/2047 = 2.5 -> 2 (int truncation)
 		t.Fatalf("pressure width = %d, want 2", pt.W)
@@ -127,8 +133,8 @@ func TestSecondTapWhileStrokingIsIgnored(t *testing.T) {
 		t.Fatalf("mid-stroke move = %v, want actStrokeMove", act)
 	}
 	// the point is mid-quadrant ink, not a chip action: taps fire on touch-down only
-	if pt.X != 30 {
-		t.Fatalf("move point = %d, want 30", pt.X)
+	if pt.X != 300 || pt.Y != 30 { // raw (60,600) -> panel (300,30)
+		t.Fatalf("move point = (%d,%d), want (300,30)", pt.X, pt.Y)
 	}
 	act, _ = p.step(ev(evAbs, absY, 880))
 	if act != actStrokeMove {

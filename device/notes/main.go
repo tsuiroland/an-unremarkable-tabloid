@@ -168,11 +168,14 @@ func saveStrokes(path string, strokes []stroke) error {
 
 // penState tracks one digitizer and turns events into drawing actions.
 type penState struct {
-	Quad           rect
-	Chips          map[string]rect
-	ScaleX, ScaleY float64 // raw counts -> panel px
-	MaxPressure    int32
-	Writing        bool // note mode on: the quadrant is a writing surface
+	Quad  rect
+	Chips map[string]rect
+	// The rM1 glass reports a swapped raw frame: raw X spans the panel's
+	// HEIGHT (spike 2026-12-09: max 20967) and raw Y its WIDTH (max 15725),
+	// so ScalePX converts raw Y -> panel X and ScalePY raw X -> panel Y.
+	ScalePX, ScalePY float64
+	MaxPressure      int32
+	Writing          bool // note mode on: the quadrant is a writing surface
 
 	near     bool // BTN_TOOL_PEN 1: the pen is in range
 	touching bool // BTN_TOUCH 1: the tip is on the glass
@@ -182,7 +185,7 @@ type penState struct {
 }
 
 func (p *penState) panel() (int, int) {
-	return int(float64(p.x) * p.ScaleX), int(float64(p.y) * p.ScaleY)
+	return int(float64(p.y) * p.ScalePX), int(float64(p.x) * p.ScalePY)
 }
 
 // action is what the painter should do for an event.
@@ -616,9 +619,13 @@ func runProbe(input string, duration time.Duration) error {
 		log.Printf("probe: %-13s min=%d max=%d fuzz=%d flat=%d", axis.name, ai.Minimum, ai.Maximum, ai.Fuzz, ai.Flat)
 	}
 	log.Printf("probe: watching events for %s (write with the pen to see tool/touch/pressure)", duration)
-	deadline := time.Now().Add(duration)
+	// The digitizer is silent when the pen is off-glass, so a blocking read
+	// would hang the whole probe: bound every read to the deadline instead.
+	if err := f.SetReadDeadline(time.Now().Add(duration)); err != nil {
+		log.Printf("probe: read deadlines unsupported (%v); probe may wait for pen events", err)
+	}
 	buf := make([]byte, 16)
-	for time.Now().Before(deadline) {
+	for {
 		if n, err := f.Read(buf); err == nil && n == 16 {
 			if ev, ok := decodeEvent(buf); ok {
 				switch {
@@ -632,6 +639,10 @@ func runProbe(input string, duration time.Duration) error {
 					log.Printf("probe: %s=%d", map[uint16]string{absX: "X", absY: "Y"}[ev.Code], ev.Value)
 				}
 			}
+		} else if os.IsTimeout(err) {
+			break
+		} else if err != nil {
+			return err
 		}
 	}
 	return nil
@@ -678,17 +689,18 @@ func main() {
 	}
 	defer fb.Close()
 
-	// Digitizer axis ranges: the scale from raw counts to panel pixels. If the
-	// ioctl is unavailable, fall back to the rM1 panel 1:1 (the panel is
-	// 1404x1872 and the glass reports panel-sized counts on this firmware).
-	scaleX, scaleY := 1.0, 1.0
+	// Digitizer axis ranges: the raw frame is swapped relative to the panel
+	// (spike 2026-12-09: X max 20967 spans the 1872 px side, Y max 15725 the
+	// 1404 px side), so raw Y scales to panel X and raw X to panel Y. If the
+	// ioctl is unavailable, fall back to 1:1.
+	scalePX, scalePY := 1.0, 1.0
 	maxPressure := int32(0)
 	if f, err := os.Open(dev); err == nil {
 		if ai, err := ioctlAbs(f.Fd(), absX); err == nil && ai.Maximum > 0 {
-			scaleX = float64(fb.Info().Xres) / float64(ai.Maximum)
+			scalePY = float64(fb.Info().Yres) / float64(ai.Maximum)
 		}
 		if ai, err := ioctlAbs(f.Fd(), absY); err == nil && ai.Maximum > 0 {
-			scaleY = float64(fb.Info().Yres) / float64(ai.Maximum)
+			scalePX = float64(fb.Info().Xres) / float64(ai.Maximum)
 		}
 		if ai, err := ioctlAbs(f.Fd(), absPressure); err == nil {
 			maxPressure = ai.Maximum
@@ -717,7 +729,7 @@ func main() {
 
 	pen := &penState{
 		Quad: geom.Quadrant, Chips: geom.Chips,
-		ScaleX: scaleX, ScaleY: scaleY,
+		ScalePX: scalePX, ScalePY: scalePY,
 		MaxPressure: maxPressure, Writing: false,
 	}
 
@@ -726,8 +738,8 @@ func main() {
 		log.Fatalf("notes: cannot open %s: %v", dev, err)
 	}
 	defer inf.Close()
-	log.Printf("notes: watching %s (scale %.3f x %.3f, max pressure %d), quadrant %+v, %d strokes on disk",
-		dev, scaleX, scaleY, maxPressure, geom.Quadrant, len(d.strokes))
+	log.Printf("notes: watching %s (scale %.4f x %.4f, max pressure %d), quadrant %+v, %d strokes on disk",
+		dev, scalePX, scalePY, maxPressure, geom.Quadrant, len(d.strokes))
 
 	events := make(chan evdevEvent, 64)
 	go func() {
