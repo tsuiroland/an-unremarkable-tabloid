@@ -16,6 +16,8 @@ from PIL import Image
 
 PANEL_W, PANEL_H = 1404, 1872  # reMarkable 1 and 2, portrait, 226 dpi
 CLOCK_CHARS = 5  # "HH:MM" is five glyph cells: four digits and the colon
+CLOCK_GLYPHS = "0123456789:"  # atlas cells for the clock, in atlas order
+STATUS_GLYPHS = "sleepingawke"  # cells for the daemon's sleeping/awake word
 
 
 def _round_half_up(v: float) -> int:
@@ -143,20 +145,20 @@ def ink_band(img: Image.Image, pad: int = 3) -> tuple[int, int]:
     return max(0, top - pad), min(h, bottom + pad)
 
 
-def make_glyphs(size: int, out: Path) -> tuple[Path, int, int, int]:
-    """Render the glyph atlas (Task 8): one row of 11 cells — '0'..'9' and ':'
-    — in Fraunces 700 at font-size `size` px (line box `size` px tall). The
-    element screenshot of #glyphs is trimmed to the ink band (plus 3 px) so the
-    tablet's tick never repaints page decoration above or below the digits, and
-    saved as an 8-bit greyscale PNG. Each cell is `cw = width // 11` px wide and
-    `ch` px tall. Returns (out, cw, ch, band_top) where band_top is the band's
-    offset inside the `size` px line box."""
+def make_glyphs(size: int, out: Path, chars: str) -> tuple[Path, int, int, int, int]:
+    """Render the glyph atlas (Task 8): one row of cells — one per character of
+    `chars` — in Fraunces 700 at font-size `size` px (line box `size` px tall).
+    The element screenshot of #glyphs is trimmed to the ink band (plus 3 px) so
+    the tablet's tick never repaints page decoration above or below the digits,
+    and saved as an 8-bit greyscale PNG. Each cell is `cw = width // len(chars)`
+    px wide and `ch` px tall. Returns (out, cw, ch, band_top, ncells) where
+    band_top is the band's offset inside the `size` px line box."""
     pkg = resources.files("unremarkable")
     env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(pkg / "templates")),
                              autoescape=jinja2.select_autoescape(["html"]))
     tpl = env.get_template("glyphs.html")
     fonts = Path(str(pkg / "fonts")).resolve().as_uri()
-    page_html = tpl.render(size=size, fonts=fonts)
+    page_html = tpl.render(size=size, fonts=fonts, chars=chars)
     # One browser session: render the page, then element-shot #glyphs.
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "glyphs.html"
@@ -172,7 +174,7 @@ def make_glyphs(size: int, out: Path) -> tuple[Path, int, int, int]:
                 print("First run: downloading the headless browser (one time)...", file=sys.stderr)
                 subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"], check=True)
                 browser = p.chromium.launch()
-            page = browser.new_page(viewport={"width": size * 12, "height": size + 20},
+            page = browser.new_page(viewport={"width": size * (len(chars) + 2), "height": size + 20},
                                     device_scale_factor=1)
             page.goto(src.as_uri())
             page.evaluate("document.fonts.ready")
@@ -186,7 +188,7 @@ def make_glyphs(size: int, out: Path) -> tuple[Path, int, int, int]:
     img = img.crop((0, top, img.size[0], bottom))
     img.save(out, optimize=True)  # 8-bit greyscale PNG
     w, h = img.size
-    return out, w // 11, h, band_top
+    return out, w // len(chars), h, band_top, len(chars)
 
 
 def to_panel(img: Image.Image, cfg: dict[str, Any]) -> Image.Image:
@@ -209,6 +211,11 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
         geom["clock"] = [box["x"], box["y"], box["width"], box["height"]] if box else None
         geom["font_size"] = page.evaluate(
             "() => parseInt(getComputedStyle(document.querySelector('#clock')).fontSize, 10)")
+        sbox = page.locator("#status").bounding_box()
+        geom["status"] = [sbox["x"], sbox["y"], sbox["width"], sbox["height"]] if sbox else None
+        geom["status_font_size"] = page.evaluate(
+            "() => { const e = document.querySelector('#status');"
+            " return e ? parseInt(getComputedStyle(e).fontSize, 10) : 0; }")
 
     shot = screenshot(page_html, w, h, on_page=probe)
     preview = out_dir / "preview.png"  # as you'd see it on the wall
@@ -226,7 +233,7 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
         landscape = cfg["dashboard"]["orientation"] == "landscape"
         rotate = int(cfg["dashboard"].get("rotate", 90)) if landscape else 0
         size = int(geom["font_size"])
-        _, cw, ch, band_top = make_glyphs(size, out_dir / "clock-glyphs.png")
+        _, cw, ch, band_top, _ = make_glyphs(size, out_dir / "clock-glyphs.png", CLOCK_GLYPHS)
         bx, by, bw, bh = geom["clock"]
         n = CLOCK_CHARS
         # The template starts the cells at (bw - n*cw + 1) // 2 into the box
@@ -235,10 +242,19 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
         y0 = round(by + band_top * bh / size)
         cells = (x0, y0, n * cw, round(ch * bh / size))
         cx, cy, pw, ph = to_panel_rect(cells, rotate, w, h)
-        (out_dir / "clock.json").write_text(
-            json.dumps({"x": cx, "y": cy, "w": pw, "h": ph, "size": size,
-                        "cw": cw, "ch": ch, "waveform": cfg["clock"]["waveform"],
-                        "tick_on_battery": bool(cfg["clock"].get("tick_on_battery", False)),
-                        "power_button_sleep": bool(cfg["tablet"].get("power_button_sleep", False))},
-                       indent=2) + "\n", "utf-8")
+        cj: dict[str, Any] = {"x": cx, "y": cy, "w": pw, "h": ph, "size": size,
+                              "cw": cw, "ch": ch, "waveform": cfg["clock"]["waveform"],
+                              "tick_on_battery": bool(cfg["clock"].get("tick_on_battery", False)),
+                              "power_button_sleep": bool(cfg["tablet"].get("power_button_sleep", False))}
+        # The sleeping/awake word the daemon draws into the footer slot (#status),
+        # right after the power phrase. Same ink-tight band trick as the clock.
+        sfont = int(geom.get("status_font_size") or 0)
+        if geom.get("status") and sfont:
+            _, scw, sch, sband, ncell = make_glyphs(sfont, out_dir / "status-glyphs.png", STATUS_GLYPHS)
+            sx, sy, sw, sh = geom["status"]
+            scells = (sx, sy + sband * sh / sfont, round(sw), round(sch * sh / sfont))
+            px, py, pw2, ph2 = to_panel_rect(scells, rotate, w, h)
+            cj["status"] = {"x": px, "y": py, "w": pw2, "h": ph2}
+            cj["status_cw"], cj["status_ch"] = scw, sch
+        (out_dir / "clock.json").write_text(json.dumps(cj, indent=2) + "\n", "utf-8")
     return panel, preview

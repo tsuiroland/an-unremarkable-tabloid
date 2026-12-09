@@ -31,6 +31,8 @@ class FakeTablet(device.Tablet):
         self.is_active: dict[str, str] = {}    # unit -> "active"/"inactive"/"activating"/"failed"
         self.installed = True                  # what the test -x gate should answer
         self.clock_run_fails = False           # simulate systemd-run refusing to start the unit
+        self.clock_start_us = "0"             # ExecMainStartTimestampUSec of the clock unit
+        self.clock_file_mtime = "0"           # mtime of /home/root/tabloid/tabloid-clock
 
     def run(self, command: str, check: bool = True, stdin: bytes | None = None) -> str:
         self.commands.append(command)
@@ -45,6 +47,10 @@ class FakeTablet(device.Tablet):
             return "reMarkable 1\n"
         if "test -x" in command and "tabloid-show" in command and "echo yes" in command:
             return "yes\n" if self.installed else "no\n"
+        if "ExecMainStartTimestampUSec" in command:
+            return self.clock_start_us + "\n"
+        if command.startswith("stat -c %Y") and "tabloid-clock" in command:
+            return self.clock_file_mtime + "\n"
         if "systemd-run" in command and "tabloid-clock" in command and self.clock_run_fails:
             if check:
                 raise device.TabletError("systemd-run failed (simulated)")
@@ -78,6 +84,31 @@ def test_start_clock_is_idempotent(tmp_path):
     t.start_clock()
     assert not any("systemd-run" in c for c in t.commands), \
         f"active unit must not be restarted, got {t.commands}"
+
+
+def test_start_clock_restarts_when_binary_newer(tmp_path):
+    """active + binary mtime newer than the process start -> stop and re-run,
+    so a swapped binary takes effect on the next push."""
+    t = FakeTablet(tmp_path)
+    t.is_active["tabloid-clock"] = "active"
+    t.clock_start_us = "1000000000"  # process started at epoch 1000 s
+    t.clock_file_mtime = "2000"      # binary swapped at epoch 2000 s
+    t.start_clock()
+    runs = [c for c in t.commands if "systemd-run" in c and "tabloid-clock" in c]
+    assert len(runs) == 1, f"expected a restart, got {t.commands}"
+    stop_idx = next(i for i, c in enumerate(t.commands) if "systemctl stop tabloid-clock" in c)
+    assert stop_idx < t.commands.index(runs[0]), f"stop must precede the restart: {t.commands}"
+
+
+def test_start_clock_keeps_current_daemon(tmp_path):
+    """active + binary older than the process start -> left alone."""
+    t = FakeTablet(tmp_path)
+    t.is_active["tabloid-clock"] = "active"
+    t.clock_start_us = "3000000000"
+    t.clock_file_mtime = "2000"
+    t.start_clock()
+    assert not any("systemd-run" in c for c in t.commands), \
+        f"current daemon must not be restarted, got {t.commands}"
 
 
 def test_restore_stops_clock_and_starts_xochitl(tmp_path):

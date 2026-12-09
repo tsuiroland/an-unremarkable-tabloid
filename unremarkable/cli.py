@@ -113,7 +113,7 @@ def cmd_push(a: argparse.Namespace, quiet_offline: bool = False) -> None:
             panel, _ = build(a.dir, battery=battery, at=getattr(a, "at", None))
         out = a.dir / "out"
         extra: dict[str, bytes] = {}
-        for name in ("clock.json", "clock-glyphs.png"):  # the clock daemon's inputs, if rendered
+        for name in ("clock.json", "clock-glyphs.png", "status-glyphs.png"):  # the clock daemon's inputs, if rendered
             f = out / name
             if f.exists():
                 extra[name] = f.read_bytes()

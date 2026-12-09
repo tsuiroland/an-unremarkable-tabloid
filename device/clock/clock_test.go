@@ -274,7 +274,7 @@ func TestBlitRotationEquivalence(t *testing.T) {
 
 	// Build blit output.
 	rect := epdc.Rect{Top: uint32(rectY), Left: uint32(rectX), Width: uint32(rectW), Height: uint32(rectH)}
-	blitOut := blit(rect, cw, ch, s, atlas, epdc.WaveA2)
+	blitOut := blit(rect, cw, ch, s, atlas, epdc.WaveA2, digitsLayout, cellsLayout)
 
 	// Compare cell by cell (pixel by pixel within the rect).
 	for ry := 0; ry < rectH; ry++ {
@@ -321,7 +321,7 @@ func TestBinaryThreshold(t *testing.T) {
 	// n=1: yBottom = 0 + (150 + 105) div 2 = 127; cell rows [22,127), cols [0,150).
 	// Blit single character "0" (cell 0, grey 127 -> black)
 	s := "0"
-	blitOut := blit(rect, cw, ch, s, atlas, epdc.WaveA2)
+	blitOut := blit(rect, cw, ch, s, atlas, epdc.WaveA2, digitsLayout, cellsLayout)
 	// Check a pixel in the middle
 	got := blitOut.GrayAt(cw/2, ch/2).Y
 	if got != 0 {
@@ -330,7 +330,7 @@ func TestBinaryThreshold(t *testing.T) {
 
 	// Blit single character "1" (cell 1, grey 128 -> white)
 	s = "1"
-	blitOut = blit(rect, cw, ch, s, atlas, epdc.WaveA2)
+	blitOut = blit(rect, cw, ch, s, atlas, epdc.WaveA2, digitsLayout, cellsLayout)
 	got = blitOut.GrayAt(cw/2, ch/2).Y
 	if got != 255 {
 		t.Errorf("binary threshold: grey 128 should map to white (255), got %d", got)

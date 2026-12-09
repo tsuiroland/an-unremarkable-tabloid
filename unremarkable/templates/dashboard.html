@@ -162,6 +162,9 @@
            font-weight: 500; padding-top: 12px; margin-top: 16px; border-top: 5px solid var(--rule);
            height: 56px; }
   footer .warn { color: var(--ink); font-weight: 700; }
+  /* the slot the tablet daemon draws the sleeping/awake word into; height:1em
+     gives the empty span a line box the geometry can measure */
+  #status { display: inline-block; width: 7ch; height: 1em; }
 
   /* low battery */
   .plea { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -273,7 +276,7 @@
   </main>
 
   <footer>
-    <span>Updated {{ updated }}{% if battery %} · {{ 'USB power, clock ticking' if battery.charging else ('battery, clock ticking' if cfg.clock.tick_on_battery else 'battery, deep sleep') }}{% endif %}{% for p in problems %} · <span class="warn">{{ p }}</span>{% endfor %}</span>
+    <span>Updated {{ updated }}{% if battery %} · <span id="power-phrase">{{ 'USB power, clock ticking' if battery.charging else ('battery, clock ticking' if cfg.clock.tick_on_battery else 'battery, deep sleep') }}</span><span id="status"></span>{% endif %}{% for p in problems %} · <span class="warn">{{ p }}</span>{% endfor %}</span>
     <span>{% if battery %}Tablet {{ battery.level }} % · {% endif %}reMarkable 1</span>
   </footer>
 </div>

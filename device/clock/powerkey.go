@@ -67,13 +67,6 @@ func powerKeyDevice(procPath string) string {
 	return ""
 }
 
-// watchPowerKey suspends the tablet on a short press of the power button while
-// the dashboard is up, and hands it back to the sleep loop: a second later the
-// kernel suspends, then the hold file goes and this unit stops. Waking is the
-// button again (the same hardware path stock uses); the tablet then sleeps
-// between the :00/:30 windows like it does on battery, and the next push brings
-// the dashboard and this daemon back. The script runs after the suspend request
-// (not before) so systemd cannot kill it with this unit on the way down.
 func listDir(dir string) []string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -94,7 +87,14 @@ func readTrimmed(path string) string {
 	return strings.TrimSpace(string(data))
 }
 
-func watchPowerKey(path string, enabled *atomic.Bool, dir string, logf func(string, ...any)) {
+// watchPowerKey suspends the tablet on a short press of the power button while
+// the dashboard is up. onPress runs first (the daemon draws "sleeping" into the
+// footer slot so the press is visible on the e-ink before it goes dark); then a
+// detached script sets the RTC safety net, suspends, drops the awake-hold and
+// leaves an awake marker, which the daemon turns back into "awake" on resume.
+// The script runs after the suspend request (not before) so systemd cannot kill
+// it with this unit on the way down.
+func watchPowerKey(path string, enabled *atomic.Bool, dir string, logf func(string, ...any), onPress func()) {
 	// Make sure the button can also WAKE the tablet: without the input device
 	// registered as a wakeup source, a button suspend could only be ended by
 	// the RTC alarm.
@@ -124,8 +124,15 @@ func watchPowerKey(path string, enabled *atomic.Bool, dir string, logf func(stri
 		if !ok || !shouldSleep(ev) || !enabled.Load() {
 			continue
 		}
-		logf("power key: code %d pressed: suspending, handing the tablet to the sleep loop", ev.Code)
-		script := fmt.Sprintf("sleep 1; echo mem > /sys/power/state; rm -f %s/hold; systemctl stop tabloid-clock; true", dir)
+		logf("power key: code %d pressed: drawing sleeping, then suspending", ev.Code)
+		if onPress != nil {
+			onPress()
+		}
+		// The RTC alarm is the safety net: this kernel does not expose the
+		// input wakeup sysfs, so if the button cannot wake the tablet the
+		// alarm still brings it back within half an hour (the next window).
+		script := fmt.Sprintf("sleep 1; echo $(( $(date +%%s) + 1800 )) > /sys/class/rtc/rtc0/wakealarm; "+
+			"echo mem > /sys/power/state; touch %s/awake; rm -f %s/hold; true", dir, dir)
 		if err := exec.Command("/bin/sh", "-c", script).Start(); err != nil {
 			logf("power key: suspend script failed: %v", err)
 		}

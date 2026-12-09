@@ -1,7 +1,8 @@
-{#- Glyph atlas template (Task 8): one row of 11 cells — '0'..'9' and ':' —
-    rendered in Fraunces 700 at `size` px. make_glyphs() element-screenshots
-    #glyphs; each cell is width:1ch, so the atlas is cw = width // 11 per cell.
-    Same @font-face declarations as dashboard.html, pointing at {{ fonts }}. -#}
+{#- Glyph atlas template (Task 8): one row of cells — one per character of
+    `chars` — rendered in Fraunces 700 at `size` px. make_glyphs() element-
+    screenshots #glyphs; each cell is width:1ch, so the atlas is cw = width //
+    len(chars) per cell. Same @font-face declarations as dashboard.html,
+    pointing at {{ fonts }}. -#}
 <!doctype html>
 <html lang="en">
 <head>
@@ -20,6 +21,6 @@
 </style>
 </head>
 <body data-ready="1">
-<div id="glyphs"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>:</span></div>
+<div id="glyphs">{% for c in chars %}<span>{{ c }}</span>{% endfor %}</div>
 </body>
 </html>

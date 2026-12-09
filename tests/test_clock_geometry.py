@@ -63,14 +63,16 @@ def test_black_box_lands_in_rect(tmp_path):
 
 
 def test_make_glyphs_grid(tmp_path):
-    """make_glyphs(size, out) renders the glyphs template, returns (out, cw, ch, band_top).
-    Width % 11 == 0, height is the digits' ink band inside the `size` px line box,
-    every one of the 11 cells contains at least one pixel darker than 128."""
+    """make_glyphs(size, out, chars) renders the glyphs template and returns
+    (out, cw, ch, band_top, ncells). Width % ncells == 0, height is the ink
+    band inside the `size` px line box, every cell contains at least one pixel
+    darker than 128."""
     size = 150
     out = tmp_path / "glyphs.png"
     
-    result_path, cw, ch, band_top = render.make_glyphs(size, out)
+    result_path, cw, ch, band_top, ncells = render.make_glyphs(size, out, render.CLOCK_GLYPHS)
 
+    assert ncells == 11
     assert result_path == out
     assert cw > 0 and ch > 0
     # The atlas is trimmed to the digits' ink band (3 px of margin), which sits
@@ -135,6 +137,16 @@ def test_render_writes_clock_json(tmp_path):
         f"tick_on_battery={clock_data.get('tick_on_battery')}, expected True (the default)"
     assert clock_data["power_button_sleep"] is True, \
         f"power_button_sleep={clock_data.get('power_button_sleep')}, expected True (the default)"
+    st = clock_data.get("status")
+    assert st and st["w"] > 0 and st["h"] > 0, f"status slot missing or empty: {st}"
+    assert clock_data.get("status_cw", 0) > 0 and clock_data.get("status_ch", 0) > 0, \
+        "status cell size missing"
+    glyphs = tmp_path / "status-glyphs.png"
+    assert glyphs.exists(), "status-glyphs.png not written"
+    from PIL import Image
+    sw, _ = Image.open(glyphs).size
+    assert sw == 12 * clock_data["status_cw"], \
+        f"status atlas {sw}px != 12 cells of {clock_data['status_cw']}px"
     
     glyphs_path = tmp_path / "clock-glyphs.png"
     assert glyphs_path.exists(), "clock-glyphs.png not written"

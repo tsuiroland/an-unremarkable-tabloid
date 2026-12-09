@@ -24,7 +24,11 @@ Built from source on 2026-12-09 from `device/clock/` (package `main` of module
 - Toolchain: `go version go1.27.4 linux/amd64` (mise)
 - Build command (from `device/`):
   `GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o ../unremarkable/bin/tabloid-clock-armv7 ./clock`
-- sha256 (shipped now — rebuilt 2026-12-09 after the live button test: reacts to any
+- sha256 (shipped now — rebuilt 2026-12-09 for the sleeping/awake footer word
+  (status-glyphs.png atlas + status slot in clock.json):
+  `df1a12f576823d16e8fff93d94cafdeae8f658c4184c773c1f3aa3a7925e9caf`
+- sha256 (replaced earlier the same day — the live button test build):
+ reacts to any
   gpio-keys press (firmware sent 102/106 in one capture and 116 in another), registers
   the button as a wakeup source where the kernel allows it, and sets a 30-minute RTC
   alarm as the wake safety net before suspending):

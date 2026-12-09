@@ -74,7 +74,11 @@ dashboard is up xochitl is stopped and with it the stock power-button handler, s
 watches `gpio-keys` itself. A short press suspends the tablet a second later, removes `hold`
 and stops the clock unit — the tablet then behaves like a stock tablet on battery (sleeps
 between the :00/:30 windows); press again to wake, and the next push brings the dashboard
-and the daemon back. An unreadable or missing button device simply leaves the button inert.
+and the daemon back. An unreadable or missing button device simply leaves the button inert. The press is also visible on
+the panel: before suspending, the daemon draws `sleeping` into the footer slot (`status` in clock.json,
+atlas `status-glyphs.png`, right after the power phrase), and the awake marker the suspend script leaves
+behind turns it back into `awake` on resume; a page redraw erases the word and the daemon puts it back
+on its next reload.
 
 Local time = tablet clock + `offset` (host UTC offset in seconds; HKT = 28800, no DST).
 Exit on SIGTERM (transient unit stop). Never writes outside `/dev/fb0` and `/home/root/tabloid`.

@@ -47,6 +47,19 @@ type clockCfg struct {
 	// press suspends the tablet (xochitl, the stock handler, is stopped while
 	// the page is up). User ruling 2026-12-09 after the A5 test.
 	PowerButtonSleep bool `json:"power_button_sleep"`
+
+	// Status: the footer slot where the daemon draws the awake/sleeping word,
+	// measured from the #status span right after the power phrase (2026-12-09).
+	Status   statusRect `json:"status"`
+	StatusCW int        `json:"status_cw"`
+	StatusCH int        `json:"status_ch"`
+}
+
+type statusRect struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+	W int `json:"w"`
+	H int `json:"h"`
 }
 
 // rect is the clock box in panel coordinates.
@@ -133,6 +146,36 @@ func digitsLayout(s string) []int {
 
 func powerState(s string) string { return strings.TrimSpace(s) }
 
+// statusChars are the atlas cells of the status word, in atlas order: the two
+// words the daemon draws are "sleeping" and "awake", and these ten letters
+// cover both (the repeated letters reuse one cell).
+const statusChars = "sleepingawke"
+
+// statusLayout maps a status word to status-atlas cells; unknown chars to -1.
+func statusLayout(s string) []int {
+	out := make([]int, 0, len(s))
+	for _, r := range s {
+		out = append(out, strings.IndexRune(statusChars, r))
+	}
+	return out
+}
+
+// statusCellsLayout anchors the word to the page's left edge (= the panel's
+// bottom): cell 0 is the lowest cell, and a short word ("awake") hangs from
+// the left of the slot like text instead of centring like the clock.
+func statusCellsLayout(rect epdc.Rect, cw, ch, n int) []epdc.Rect {
+	cells := make([]epdc.Rect, n)
+	for i := range cells {
+		cells[i] = epdc.Rect{
+			Top:    uint32(int(rect.Top) + int(rect.Height) - (i+1)*cw),
+			Left:   rect.Left,
+			Width:  uint32(ch),
+			Height: uint32(cw),
+		}
+	}
+	return cells
+}
+
 // tickPolicy decides, for a power-state string and the tick_on_battery policy,
 // whether this iteration draws (idle == false) and whether the tablet is kept
 // awake (hold == true). Mains always ticks and holds. On battery the user's
@@ -190,7 +233,8 @@ func glyphPanelPos(rect epdc.Rect, cw, ch, n, i, gx, gy int) (int, int) {
 // blit renders s into a white, rect-sized image whose bounds start at the
 // origin. Binary waveforms threshold the atlas at 128; grey waveforms keep the
 // atlas grey. Atlas pixels outside the rect or the atlas are skipped.
-func blit(rect epdc.Rect, cw, ch int, s string, atlas *image.Gray, waveform uint32) *image.Gray {
+func blit(rect epdc.Rect, cw, ch int, s string, atlas *image.Gray, waveform uint32,
+	layout func(string) []int, cellsFn func(epdc.Rect, int, int, int) []epdc.Rect) *image.Gray {
 	w, h := int(rect.Width), int(rect.Height)
 	out := image.NewGray(image.Rect(0, 0, w, h))
 	for y := 0; y < h; y++ {
@@ -198,13 +242,13 @@ func blit(rect epdc.Rect, cw, ch int, s string, atlas *image.Gray, waveform uint
 			out.SetGray(x, y, color.Gray{255})
 		}
 	}
-	digits := digitsLayout(s)
+	digits := layout(s)
 	if len(digits)*cw > h || ch > w {
 		return out
 	}
 	binary := isBinary(waveform)
 	ab := atlas.Bounds()
-	cells := cellsLayout(rect, cw, ch, len(digits))
+	cells := cellsFn(rect, cw, ch, len(digits))
 	for i, cell := range digits {
 		if cell < 0 {
 			continue
@@ -264,17 +308,19 @@ type daemon struct {
 	poll      time.Duration
 	cleanEver time.Duration
 
-	fb      *epdc.FB
-	cfg     clockCfg
-	atlas   *image.Gray
-	offset  int
-	cfgMod  time.Time     // mtime of the clock.json loaded
-	drawn   time.Time     // local minute last drawn
-	touched time.Time     // last hold touch
-	cleaned time.Time     // last GC16 clean
-	retryAt time.Time     // a failed load is not retried before this instant
-	retryW  time.Duration // backoff between failed loads (doubles to 10 min)
-	power   atomic.Bool   // power_button_sleep, read by the button watcher
+	fb          *epdc.FB
+	cfg         clockCfg
+	atlas       *image.Gray
+	statusAtlas *image.Gray // optional; a missing file leaves the word undrawn
+	statusWord  string      // "awake" by default, "sleeping" after a button press
+	offset      int
+	cfgMod      time.Time     // mtime of the clock.json loaded
+	drawn       time.Time     // local minute last drawn
+	touched     time.Time     // last hold touch
+	cleaned     time.Time     // last GC16 clean
+	retryAt     time.Time     // a failed load is not retried before this instant
+	retryW      time.Duration // backoff between failed loads (doubles to 10 min)
+	power       atomic.Bool   // power_button_sleep, read by the button watcher
 }
 
 // screen is the framebuffer geometry; without one (tests) the rM1 panel.
@@ -362,6 +408,19 @@ func (d *daemon) reload() {
 			d.cfg, d.atlas = cfg, atlas
 			d.drawn = time.Time{} // force a redraw with the new geometry
 			d.power.Store(cfg.PowerButtonSleep)
+			if d.statusWord == "" {
+				d.statusWord = "awake"
+			}
+			if sa, serr := loadAtlas(d.path("status-glyphs.png")); serr != nil {
+				d.statusAtlas = nil
+			} else if sa.Bounds().Dx() < len(statusChars)*cfg.StatusCW || sa.Bounds().Dy() < cfg.StatusCH {
+				d.statusAtlas = nil
+				log.Printf("status atlas %dx%d smaller than %d cells of %dx%d; word off",
+					sa.Bounds().Dx(), sa.Bounds().Dy(), len(statusChars), cfg.StatusCW, cfg.StatusCH)
+			} else {
+				d.statusAtlas = sa
+			}
+			d.drawStatus() // a page redraw erased the word; put it back
 			// The push that wrote this file also redrew the page with a full
 			// GC16: no regional clean is due yet.
 			d.cleaned = now
@@ -403,7 +462,7 @@ func (d *daemon) draw(local time.Time) (time.Duration, error) {
 		return 0, fmt.Errorf("%q does not fit the clock rect %dx%d", s, r.Width, r.Height)
 	}
 	start := time.Now()
-	img := blit(r, d.cfg.CW, d.cfg.CH, s, d.atlas, wave)
+	img := blit(r, d.cfg.CW, d.cfg.CH, s, d.atlas, wave, digitsLayout, cellsLayout)
 	// epdc.WriteRect indexes its image with absolute panel coordinates.
 	top, left := int(r.Top), int(r.Left)
 	off := image.NewGray(image.Rect(left, top, left+int(r.Width), top+int(r.Height)))
@@ -421,6 +480,50 @@ func (d *daemon) draw(local time.Time) (time.Duration, error) {
 	return time.Since(start), nil
 }
 
+// drawStatus blits the current status word into the footer slot and sends one
+// partial update. No framebuffer, no atlas, no slot: nothing to draw, no error.
+func (d *daemon) drawStatus() {
+	if d.fb == nil || d.statusAtlas == nil || d.cfg.Status.W == 0 || d.cfg.StatusCW == 0 {
+		return
+	}
+	wave, err := waveformByName(d.cfg.Waveform)
+	if err != nil {
+		return
+	}
+	r := epdc.Rect{Top: uint32(d.cfg.Status.Y), Left: uint32(d.cfg.Status.X),
+		Width: uint32(d.cfg.Status.W), Height: uint32(d.cfg.Status.H)}
+	if len(d.statusWord)*d.cfg.StatusCW > int(r.Height) || d.cfg.StatusCH > int(r.Width) {
+		log.Printf("status word %q does not fit the slot %dx%d", d.statusWord, r.Width, r.Height)
+		return
+	}
+	img := blit(r, d.cfg.StatusCW, d.cfg.StatusCH, d.statusWord, d.statusAtlas, wave,
+		statusLayout, statusCellsLayout)
+	top, left := int(r.Top), int(r.Left)
+	off := image.NewGray(image.Rect(left, top, left+int(r.Width), top+int(r.Height)))
+	for y := top; y < top+int(r.Height); y++ {
+		for x := left; x < left+int(r.Width); x++ {
+			off.SetGray(x, y, img.GrayAt(x-left, y-top))
+		}
+	}
+	if err := d.fb.WriteRect(off, top, left); err != nil {
+		log.Printf("status %q: write: %v", d.statusWord, err)
+		return
+	}
+	if err := d.fb.Update(r, wave, epdc.ModePartial); err != nil {
+		log.Printf("status %q: update: %v", d.statusWord, err)
+		return
+	}
+	log.Printf("status word: %q", d.statusWord)
+}
+
+func (d *daemon) setStatus(word string) {
+	if d.statusWord == word {
+		return
+	}
+	d.statusWord = word
+	d.drawStatus()
+}
+
 // tick runs one loop iteration and returns how long to sleep afterwards.
 func (d *daemon) tick(now time.Time) time.Duration {
 	// First: the policy and the geometry both come from clock.json.
@@ -429,6 +532,11 @@ func (d *daemon) tick(now time.Time) time.Duration {
 		// No usable clock: do not keep the tablet awake for nothing.
 		_ = os.Remove(d.path("hold"))
 		return d.poll
+	}
+	if _, err := os.Stat(d.path("awake")); err == nil {
+		// The button-suspend script woke us: show "awake" again.
+		_ = os.Remove(d.path("awake"))
+		d.setStatus("awake")
 	}
 	if age, ok := fileAge(d.path("busy")); ok && shouldSkip(age) {
 		return d.poll // a push is drawing
@@ -498,7 +606,7 @@ func (d *daemon) run(once bool) int {
 	d.fb = fb
 	d.cleaned = time.Now()
 	if p := powerKeyDevice("/proc/bus/input/devices"); p != "" {
-		go watchPowerKey(p, &d.power, d.dir, log.Printf)
+		go watchPowerKey(p, &d.power, d.dir, log.Printf, func() { d.setStatus("sleeping") })
 	} else {
 		log.Printf("power key: no gpio-keys device found; button handling off")
 	}

@@ -143,3 +143,17 @@ button suspend can be ended by the button again. Tests updated to the captured c
 powered off or deep suspend cutting both); deploy pending: as soon as it is reachable, swap the
 binary and push. Open question for a later capture: which code is short vs long press (102 vs
 106); for now any press suspends, and power-off stays hold-power / SSH.
+
+2026-12-09 12:50 HKT — user ruling: the footer notice must show sleeping/awake right after the
+clock-ticking phrase. Implemented: template #status slot (7ch x 1em) after the power phrase;
+render.py measures it and writes status/status_cw/status_ch into clock.json plus a second atlas
+status-glyphs.png (12 cells "sleepingawke", first-occurrence layout); the daemon blits the word
+into the slot (statusCellsLayout anchors page-left = panel-bottom so short words hang left like
+text), default "awake", "sleeping" drawn on button press before the suspend, back to "awake"
+from the awake marker the suspend script leaves; a page redraw erases the word and reload puts it
+back. blit() generalised to take layout + cell functions (clock passes digitsLayout/cellsLayout).
+Also fixed the trap that bit the deploy: start_clock kept a running daemon forever, so a swapped
+binary never took effect — it now restarts when the on-disk binary is newer than the process
+start (FakeTablet gains clock_start_us/clock_file_mtime; two new tests). Suite 91 passed, go vet
++ 26 tests green, binary df1a12f5 deployed 12:46 (needed a manual unit restart to take effect —
+the fix above prevents that class of surprise). Live: journal shows status word "awake".

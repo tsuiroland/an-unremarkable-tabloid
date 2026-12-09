@@ -300,9 +300,16 @@ class Tablet:
 
     def start_clock(self) -> None:
         """(Re)start the clock daemon as a transient unit: it disappears on reboot.
-        A failed start is logged, not raised — it must never abort a push."""
+        A failed start is logged, not raised — it must never abort a push.
+        A running daemon is kept, unless the binary on disk is newer than the
+        process started — a swapped binary would otherwise never take effect."""
         if self.run(f"systemctl is-active {CLOCK_UNIT}", check=False).strip() == "active":
-            return
+            start_us = self.run(f"systemctl show -p ExecMainStartTimestampUSec --value {CLOCK_UNIT}",
+                                check=False).strip()
+            binary = shlex.quote(posixpath.join(self.remote_dir, "tabloid-clock"))
+            mtime = self.run(f"stat -c %Y {binary} 2>/dev/null", check=False).strip()
+            if not (start_us.isdigit() and mtime.isdigit() and int(mtime) > int(start_us) // 1_000_000):
+                return  # the running daemon is current (or the state is unreadable)
         self.stop_clock()
         d = shlex.quote(self.remote_dir)
         out = self.run(f"systemd-run --unit={CLOCK_UNIT} --collect {d}/tabloid-clock -dir {d} "
