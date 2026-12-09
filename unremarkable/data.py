@@ -355,7 +355,7 @@ def collect(cfg: dict[str, Any], base: Path, battery: dict[str, Any] | None = No
     `at` pretends it's that time of day (for previewing the timed screens)."""
     from unremarkable import screens
     from unremarkable.device import load_env
-    from unremarkable.sources import comic, extras
+    from unremarkable.sources import extras
     from unremarkable.sources.sports import sports
     from unremarkable.sources.ticktick import tasks
 
@@ -386,12 +386,12 @@ def collect(cfg: dict[str, Any], base: Path, battery: dict[str, Any] | None = No
 
     # Task 6: xkcd, on-this-day and the glance panel are retired — the keys
     # stay in the context (as None) so templates keep rendering, but nothing
-    # fetches them any more. The daily comic runs on every screen; headlines
-    # per ledger ruling 8 Dec 2026 (progress.md): morning/day/night, never
-    # lowbattery. (Spec §9 ruling 1 covered morning+day only; the ledger
+    # fetches them any more. The daily comic is retired too (2026-12-09 —
+    # the Daily Quotes replace the comic slot); the key stays as None.
+    ctx["xkcd"] = ctx["onthisday"] = ctx["glance"] = ctx["comic"] = None
+    # Headlines per ledger ruling 8 Dec 2026 (progress.md): morning/day/night,
+    # never lowbattery. (Spec §9 ruling 1 covered morning+day only; the ledger
     # ruling supersedes it.)
-    ctx["xkcd"] = ctx["onthisday"] = ctx["glance"] = None
-    soft("comic", "Comic", comic.for_page, cfg, now, base)
     if cfg["headlines"].get("enabled") and screen in ("morning", "day", "night"):
         soft("headlines", "Headlines", extras.headlines, cfg["headlines"]["feeds"],
              int(cfg["headlines"]["per_feed"]), int(cfg["headlines"].get("max_age_hours", 3)), now)

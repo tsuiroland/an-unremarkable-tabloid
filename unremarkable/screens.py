@@ -47,12 +47,10 @@ def pick(cfg: dict[str, Any], now: dt.datetime, battery: dict[str, Any] | None) 
     if battery and b.get("low") and battery["level"] <= int(b["low"]) and not battery["charging"]:
         return {"screen": "lowbattery", "masthead": "I need a charge", "sad": True}
     if in_window(s.get("morning", ""), now):
-        return {"screen": "morning", "masthead": "Daily Quotes"}
+        return {"screen": "morning", "masthead": "Good morning"}
     if in_window(s.get("night", ""), now):
-        return {"screen": "night", "masthead": "Daily Quotes"}
+        return {"screen": "night", "masthead": "Good night"}
 
-    # The masthead IS the Daily Quotes heading (2026-12-09): every day screen
-    # carries "Daily Quotes", the quote and its source under the title. The old
-    # time-of-day greetings no longer override it — the user asked for the
-    # heading to be "Daily Quotes".
-    return {"screen": "day", "masthead": "Daily Quotes"}
+    # The masthead is a plain greeting for the moment of day (2026-12-09):
+    # "Good morning" / "Good afternoon" / "Good evening" / "Good night".
+    return {"screen": "day", "masthead": f"Good {part_of_day(now)}"}

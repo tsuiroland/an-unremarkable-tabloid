@@ -42,6 +42,15 @@
 {%- macro smiley() -%}
 <svg class="smiley" width="110" height="110" viewBox="0 0 100 100" fill="none" stroke="#000" stroke-width="4"><circle cx="50" cy="50" r="42"/><circle cx="35" cy="40" r="4" fill="#000" stroke="none"/><circle cx="65" cy="40" r="4" fill="#000" stroke="none"/><path d="M28 58c6 12 38 12 44 0" stroke-linecap="round"/></svg>
 {%- endmacro -%}
+{%- macro wifi_icon(wifi) -%}
+{%- if wifi and wifi.state == 'up' -%}
+<svg class="wifi-ic" width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><path d="M12 19.8h0.01" stroke-width="3.4"/></svg>
+{%- elif wifi and wifi.state -%}
+<svg class="wifi-ic dim" width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="#9a9a9a" stroke-width="2.2" stroke-linecap="round"><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><path d="M12 19.8h0.01" stroke-width="3.4"/></svg>
+{%- else -%}
+<svg class="wifi-ic off" width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="#b8b8b8" stroke-width="2.2" stroke-linecap="round"><path d="M12 19.8h0.01" stroke-width="3.4"/></svg>
+{%- endif -%}
+{%- endmacro -%}
 <!doctype html>
 <html lang="en">
 <head>
@@ -65,10 +74,7 @@
   .titlewrap { flex: 1; min-width: 0; }
   .title { font-family: "Fraunces"; font-style: italic; font-weight: 420; font-size: 84px;
            line-height: 1; margin-top: 34px; letter-spacing: -1px; }
-  /* the Daily Quotes line under the masthead */
-  .quote-line { margin-top: 12px; font-size: 27px; font-style: italic; color: var(--soft);
-                white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .quote-line .attr { font-style: normal; color: var(--faint); font-size: 21px; font-weight: 500; }
+  /* the daily quote: replaces the comic slot below */
   .title .sad { display: inline-block; vertical-align: -6px; margin-left: 18px; }
   .right { text-align: right; }
   .date { font-size: 24px; letter-spacing: 4px; text-transform: uppercase; font-weight: 600; margin-bottom: 4px; }
@@ -114,18 +120,15 @@
              text-overflow: ellipsis; }
   .day .hl span { color: var(--faint); font-weight: 500; }
 
-  /* daily comic, pinned to the bottom of the weather column */
+  /* the daily quote replaces the comic slot, pinned to the bottom of the column */
   .comic { margin-top: auto; }
-  .comic .box { height: 380px; border: 1.5px solid var(--ink); border-radius: 10px;
-                display: flex; align-items: center; justify-content: center; flex-direction: column;
-                color: var(--soft); gap: 12px; overflow: hidden; }
-  .comic .box img { max-width: 100%; max-height: 100%; object-fit: contain; }
-  /* the smiley hides behind the comic image; when the trim drops the image it
-     shows itself, so the box is never empty (docs/layout.md §6) */
-  .comic .box img + .smiley { display: none; }
-  .comic .box b { font-family: "Fraunces"; font-style: italic; font-weight: 500; font-size: 30px; color: var(--ink); }
-  .comic .cap { font-size: 20px; color: var(--faint); margin-top: 8px; white-space: nowrap;
-                overflow: hidden; text-overflow: ellipsis; }
+  .quote-box { height: 380px; border: 1.5px solid var(--ink); border-radius: 10px;
+               padding: 26px 28px; box-sizing: border-box; display: flex;
+               flex-direction: column; justify-content: center; overflow: hidden; }
+  .quote-text { font-family: "Fraunces"; font-weight: 700; font-size: 46px; line-height: 1.22;
+                color: var(--ink); overflow: hidden; display: -webkit-box;
+                -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+  .quote-attr { margin-top: 20px; font-size: 23px; font-weight: 500; color: var(--faint); }
 
   /* column 2 — month view + today's/tomorrow's list */
   .month .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
@@ -167,6 +170,7 @@
            font-weight: 500; padding-top: 12px; margin-top: 16px; border-top: 5px solid var(--rule);
            height: 56px; }
   footer .warn { color: var(--ink); font-weight: 700; }
+  .wifi-ic { vertical-align: -6px; display: inline-block; }
   /* the slot the tablet daemon draws the sleeping/awake word into. The cell is
      19px - at least the widest glyph of the two words ('w') so letters never
      collide - and 7 cells = 133px wide. The vertical position is NOT carried
@@ -188,7 +192,6 @@
   <header>
     <div class="titlewrap">
       <div class="title">{{ masthead }}{% if sad %}{{ sadface(92) }}{% endif %}</div>
-      {% if quote %}<div class="quote-line">“{{ quote.text }}” <span class="attr">— {{ quote.author }}{% if quote.source %} · {{ quote.source }}{% endif %}</span></div>{% endif %}
     </div>
     <div class="right">
       <div class="date">{{ now.strftime('%A') }} · <b>{{ now.strftime('%B') }} {{ now.day }}</b></div>
@@ -227,18 +230,15 @@
     {% else %}
       <p class="calnote">Weather is unavailable right now.</p>
     {% endif %}
-    <div class="comic" id="comic">
-      <div class="kicker">Daily laugh · changes 08:30</div>
-      <div class="box">
-        {% if comic %}
-          <img src="{{ comic.image }}" alt="">
-          {{ smiley() }}
-        {% else %}
-          {{ smiley() }}
-          <div><b>No comic today</b></div>
-        {% endif %}
-      </div>
-      {% if comic %}<div class="cap">{{ comic.source }} · “{{ comic.title }}”</div>{% endif %}
+    <div class="comic" id="quote">
+      {% if quote %}
+        <div class="quote-box">
+          <div class="quote-text">“{{ quote.text }}”</div>
+          <div class="quote-attr">— {{ quote.author }}{% if quote.source %} · {{ quote.source }}{% endif %}</div>
+        </div>
+      {% else %}
+        <div class="quote-box"><div class="quote-text"><b>Nothing to say today</b></div></div>
+      {% endif %}
     </div>
     </div>
 
@@ -289,13 +289,13 @@
 
   <footer>
     <span>Updated {{ updated }}{% if battery %} · <span id="power-phrase">{{ 'USB power, clock ticking' if battery.charging else ('battery, clock ticking' if cfg.clock.tick_on_battery else 'battery, deep sleep') }}</span><span id="status"></span>{% endif %}{% for p in problems %} · <span class="warn">{{ p }}</span>{% endfor %}</span>
-    <span>{% if battery %}Tablet {{ battery.level }} %{% endif %}{% if wifi %} · Wi-Fi {% if wifi.state == 'up' %}OK{% if wifi.rssi is not none %} ({{ wifi.rssi }} dBm){% endif %}{% else %}down{% endif %}{% endif %}{% if battery or wifi %} · {% endif %}reMarkable 1</span>
+    <span>{% if battery %}Tablet {{ battery.level }} %{% endif %}{% if wifi %} · {{ wifi_icon(wifi) }}{% endif %}{% if battery or wifi %} · {% endif %}reMarkable 1</span>
   </footer>
 </div>
 <script>
 // Trim to fit (docs/layout.md §6), in order, never shrinking below the spec sizes:
-// weather column: comic caption, then the AQI line, then the comic image (the
-// smiley shows itself via CSS); calendar column: the list from 4 to 2 rows,
+// weather column: the quote attribution line, then the AQI line, then the quote box itself;
+// calendar column: the list from 4 to 2 rows,
 // then the other-day line; news column: drop rows from the bottom of the LAST
 // feed first, then the previous feed. Exposed as window.__trim so tests can
 // re-run it after changing the DOM.
@@ -308,12 +308,12 @@
   window.__trim = () => {
     let guard = 40;
     while (over(wx) && guard--) {
-      const cap = wx.querySelector('.comic .cap');
-      if (cap) { cap.remove(); continue; }
+      const qattr = wx.querySelector('.quote-attr');
+      if (qattr) { qattr.remove(); continue; }
       const aqi = wx.querySelector('.aqi');
       if (aqi) { aqi.remove(); continue; }
-      const img = wx.querySelector('.comic .box img');
-      if (img) { img.remove(); continue; }
+      const qbox = wx.querySelector('.quote-box');
+      if (qbox && qbox.offsetHeight > 140) { qbox.style.height = (qbox.offsetHeight - 60) + 'px'; continue; }
       break;
     }
     guard = 40;

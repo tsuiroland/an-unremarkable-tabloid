@@ -32,6 +32,8 @@ def make_ctx(**over) -> dict:
         "screen": "day", "masthead": "The Tsui Times", "sad": False,
         "now": dt.datetime(2026, 12, 8, 17, 30), "updated": "5:30 PM", "problems": [],
         "weather": None, "aqi": None, "comic": None, "calendar": None,
+        "quote": {"text": "Test quote", "author": "Test Author", "source": "test.org"},
+        "wifi": {"state": "up", "rssi": None},
         "month": {"name": "December", "year": 2026, "week": 50, "weeks": []},
         "list_day": "today", "list_events": [], "other_line": [],
         "headlines": None, "battery": None,
@@ -84,7 +86,7 @@ def test_no_overflow(tmp_path):
 def test_sections_present(tmp_path):
     out = run_preview(tmp_path, "17:30")
     page = (out / "dashboard.html").read_text("utf-8")
-    for el in ("month", "comic", "news", "clock"):
+    for el in ("month", "quote", "news", "clock"):
         assert f'id="{el}"' in page, f"missing #{el}"
     # the month head shows the current month and year, e.g. "December 2026"
     now = dt.datetime.now()
@@ -101,7 +103,7 @@ def test_every_screen_same_layout(tmp_path):
         out = run_preview(tmp_path / at, at)
         pages[at] = (out / "dashboard.html").read_text("utf-8")
     for at, page in pages.items():
-        for el in ("month", "news", "comic"):
+        for el in ("month", "news", "quote"):
             assert f'id="{el}"' in page, f"{at}: missing #{el}"
     # the list head under the month grid: Tomorrow on the night screen, Today otherwise
     heads = {at: re.search(r'id="list-head"[^>]*>\s*(\w+)', page).group(1)
@@ -136,16 +138,29 @@ def test_footer_power_label():
     assert "battery, deep sleep" not in page
 
 
-def test_comic_none_fallback():
-    # (a) no comic -> the smiley box says so and there is no <img> at all
-    page, _, _ = render.html(make_ctx(comic=None))
-    assert "No comic today" in page
-    assert "<img" not in page
-    # with a comic -> the image is shown and the fallback text is gone
+def test_quote_panel_states():
+    # (a) no quote -> the fallback says so and there is no quote-text
+    page, _, _ = render.html(make_ctx(quote=None))
+    assert "Nothing to say today" in page
+    assert "Test quote" not in page
+    # with a quote -> the text, attribution and source are shown
     page, _, _ = render.html(make_ctx(
-        comic={"source": "XKCD", "title": "t", "image": "data:image/png;base64,AAAA"}))
-    assert "<img" in page
-    assert "No comic today" not in page
+        quote={"text": "Be the wind", "author": "Jane", "source": "zenquotes.io"}))
+    assert "Be the wind" in page
+    assert "Jane" in page
+    assert "zenquotes.io" in page
+
+
+def test_wifi_icon_states():
+    # up -> full icon, down -> dim icon, no state read -> dotted "off" icon
+    page, _, _ = render.html(make_ctx(wifi={"state": "up", "rssi": None}))
+    assert 'class="wifi-ic"' in page and 'class="wifi-ic dim"' not in page
+    page, _, _ = render.html(make_ctx(wifi={"state": "down", "rssi": None}))
+    assert 'class="wifi-ic dim"' in page
+    page, _, _ = render.html(make_ctx(wifi={"state": "", "rssi": None}))
+    assert 'class="wifi-ic off"' in page
+    page, _, _ = render.html(make_ctx(wifi=None))
+    assert "<svg class=\"wifi-ic" not in page
 
 
 def test_empty_feed_message():
@@ -186,7 +201,7 @@ def test_lowbattery_screen(tmp_path):
 def test_trim_script_fires(tmp_path):
     # (f) the trim order of layout.md §6: overloading the LAST feed makes the
     # script drop rows from it (and only from it) until the column fits again,
-    # and dropping the comic image leaves the smiley, not an empty box.
+    # the weather column: quote box (attr/AQI line dropped when overflowing).
     import tempfile
 
     from playwright.sync_api import sync_playwright
@@ -205,9 +220,9 @@ def test_trim_script_fires(tmp_path):
             pg.goto(src.as_uri())
             pg.evaluate("document.fonts.ready")
             pg.wait_for_selector("body[data-ready]", timeout=10_000)
-            # the smiley waits hidden behind the comic image ...
+            # the quote box is the pinned panel at the bottom of the weather column
             assert pg.evaluate(
-                "getComputedStyle(document.querySelector('.comic .box .smiley')).display") == "none"
+                "!!document.querySelector('.quote-box .quote-text')")
             before = pg.evaluate(last_feed_rows)
             # ... 25 extra long rows into the LAST feed ...
             pg.evaluate("""() => {
@@ -232,10 +247,9 @@ def test_trim_script_fires(tmp_path):
             }""")
             assert fits[0] == fits[1], f"weather column overflows after trim: {fits}"
             assert fits[2] == fits[3], f"news column overflows after trim: {fits}"
-            # dropping the comic image (last trim step) leaves the smiley, not emptiness
-            pg.evaluate("document.querySelector('.comic .box img').remove()")
+            # the quote panel survives the trim (the weather column fits)
             assert pg.evaluate(
-                "getComputedStyle(document.querySelector('.comic .box .smiley')).display") != "none"
+                "!!document.querySelector('.quote-box .quote-text')")
             browser.close()
 
 def test_hourly_labels_are_two_digits():

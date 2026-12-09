@@ -1,12 +1,12 @@
-"""Task 6: collect() wires the month view, the daily comic and headlines on
+"""Task 6: collect() wires the month view, headlines and the daily quote on
 every screen.
 
 Every source is stubbed at the name collect() actually resolves: weather,
 air_quality and calendar are attributes of unremarkable.data, while
-screens.pick, extras.headlines and comic.for_page are reached through the
-modules collect() imports inside the function. Nothing here touches the
-network — the retired xkcd/on-this-day sources stay stubbed too, so even the
-pre-Task-6 code path cannot reach out.
+screens.pick and extras.headlines are reached through the modules collect()
+imports inside the function. Nothing here touches the network — the retired
+xkcd/on-this-day sources stay stubbed too, so even the pre-Task-6 code path
+cannot reach out.
 """
 
 from __future__ import annotations
@@ -31,8 +31,8 @@ def ev(title: str, time: str) -> dict:
 @pytest.fixture
 def stubs(monkeypatch):
     """Patch every source collect() reaches for; return (calls, state)."""
-    calls = {"headlines": 0, "comic": 0, "calendar": 0}
-    state = {"screen": "day", "cal": None, "comic_now": None, "headlines_now": None}
+    calls = {"headlines": 0, "calendar": 0}
+    state = {"screen": "day", "cal": None, "headlines_now": None}
 
     monkeypatch.setattr(data, "weather", lambda cfg: {"tz": "Asia/Hong_Kong"})
     monkeypatch.setattr(data, "air_quality", lambda cfg, env=None: None)
@@ -43,11 +43,6 @@ def stubs(monkeypatch):
         calls["headlines"] += 1
         state["headlines_now"] = now
         return []
-
-    def fake_for_page(cfg, now, base, fetch=None):
-        calls["comic"] += 1
-        state["comic_now"] = now
-        return None
 
     def fake_calendar(cfg, tz, today, span=None):
         calls["calendar"] += 1
@@ -64,12 +59,11 @@ def stubs(monkeypatch):
     monkeypatch.setattr("unremarkable.sources.extras.on_this_day", lambda day, n=3, lang="en": [])
 
     monkeypatch.setattr("unremarkable.sources.extras.headlines", fake_headlines)
-    monkeypatch.setattr("unremarkable.sources.comic.for_page", fake_for_page)
     monkeypatch.setattr(data, "calendar", fake_calendar)
     return calls, state
 
 
-def test_context_has_month_comic_headlines(tmp_path, stubs):
+def test_context_has_month_headlines(tmp_path, stubs):
     calls, state = stubs
     ctx = data.collect(make_cfg(), tmp_path, at=dt.time(17, 30))
     # The month view is always present, straight from month_grid().
@@ -77,19 +71,17 @@ def test_context_has_month_comic_headlines(tmp_path, stubs):
     assert ctx["month"]["name"]
     assert all(len(row) == 7 for row in ctx["month"]["weeks"])
     assert {"day", "date", "in_month", "today", "holiday", "events"} <= set(ctx["month"]["weeks"][0][0])
-    # Comic and headlines keys exist; the retired modules are None.
+    # Headlines and the retired keys exist; none is fetched on a stubbed page.
     assert ctx["comic"] is None
     assert ctx["headlines"] == []
     assert ctx["xkcd"] is None
     assert ctx["onthisday"] is None
     assert ctx["glance"] is None
-    # The comic runs on every screen; headlines run on the day screen
-    # (ledger ruling 8 Dec 2026, progress.md: morning/day/night).
-    assert calls["comic"] == 1
+    # Headlines run on the day screen (ledger ruling 8 Dec 2026, progress.md:
+    # morning/day/night).
     assert calls["headlines"] == 1
     # The --at-adjusted now reaches every fetch, unchanged.
     assert ctx["now"].hour == 17 and ctx["now"].minute == 30
-    assert state["comic_now"] == ctx["now"]
     assert state["headlines_now"] == ctx["now"]
 
 
@@ -148,8 +140,7 @@ def test_headlines_not_fetched_on_lowbattery(tmp_path, stubs):
     assert ctx["screen"] == "lowbattery"
     assert calls["headlines"] == 0
     assert ctx["headlines"] is None
-    assert calls["comic"] == 1  # the comic still runs on every screen
-
+    
 
 def test_headlines_fetched_on_morning(tmp_path, stubs):
     calls, state = stubs
@@ -158,7 +149,6 @@ def test_headlines_fetched_on_morning(tmp_path, stubs):
     assert ctx["screen"] == "morning"
     assert calls["headlines"] == 1  # morning is inside the gate (ledger ruling)
     assert ctx["headlines"] == []
-    assert calls["comic"] == 1
 
 
 def test_today_list_is_filtered_upcoming(tmp_path, stubs):
