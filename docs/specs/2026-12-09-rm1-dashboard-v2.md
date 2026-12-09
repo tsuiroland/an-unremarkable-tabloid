@@ -1,0 +1,67 @@
+# v2.0 spec — rm1 wall dashboard, second feature set (PLAN ONLY)
+
+Date: 2026-12-09. Status: planning; nothing here is implemented.
+Release: tag `v2.0.0` on `main` when the branch merges (SemVer-on-main, see CHANGELOG.md).
+Working branch when kicked off: `rm1-dashboard-v2`.
+
+Item 1 of the 2026-12-09 request (footer sleeping/awake word) shipped in v1.0.0 instead.
+
+## 2) Daily Quotes (replaces the masthead)
+
+- Masthead "The Tsui Times" becomes **Daily Quotes**; under it the quote text and an
+  attribution line: `— author, source`.
+- Fetch happens on the host at push time (the host has internet; the tablet stays a
+  push-only device, so battery + Wi-Fi keeps working by construction).
+- Primary source candidate: zenquotes.io (free, no key, author field, attribution required
+  by its terms). Fallback chain: last good quote cached in `out/quotes-cache.json`, then a
+  static fallback quote in config. Rotation: one quote per day (date-seeded).
+- Config: `[quotes] enabled, api, cache, fallback`.
+- Tests: fixture parsing, cache fallback on fetch failure, masthead + attribution render.
+
+## 3) Wi-Fi status in the footer
+
+- At push time the host probes the tablet over SSH: `/sys/class/net/wlan0/operstate` plus
+  RSSI from `/proc/net/wireless` (no extra tooling on the tablet).
+- Footer gains `Wi-Fi OK (-52 dBm)` / `Wi-Fi down` / `Wi-Fi ?`; a down link is also printed
+  in the host push log. Always on, no config.
+
+## 4) Switching dashboard ↔ notes on the device
+
+- Remote exits stay: `tabloid tablet restore` (stock UI), `tabloid push` (dashboard back).
+- New, opt-in `[tablet] mode_switch` (default false): a resident watcher unit, enabled at
+  boot by install. Boot behaviour stays stock-looking (xochitl runs, watcher idle); the
+  dashboard only ever starts from a button action. This relaxes the old "reboot = stock"
+  guarantee only in the sense that a watcher process exists at boot — USER DECISION needed.
+- Gesture: long press ≥ 1.5 s toggles modes. Dashboard running → stop our units, start
+  xochitl. xochitl running → start sleep loop + clock, redraw the last `dashboard.png`,
+  stop xochitl. Short press keeps sleep/wake (dashboard mode only).
+
+## 5) Daily Laugh: bigger, from the internet
+
+- Layout v3: the comic slot grows (wider and taller; mock + `docs/layout.md` updated first).
+- Default source stays curated and reliably licensed: xkcd (CC BY-NC, daily, native width
+  fetched at push time and downscaled to the slot). Open meme APIs (reddit etc.) are a
+  config-addable source but carry NSFW/licence risk — USER DECISION on whether to add any.
+- Image cached in `out/` like the comic today; fetch failure keeps the previous image.
+
+## 6) Middle quadrant: handwritten notes with the EMR pen + erase
+
+- Spike first, on device with xochitl stopped: capture the Wacom digitizer (event0) while
+  writing; confirm coordinates, pressure, proximity, and whether anything resembles an
+  eraser signal (the rM1 pen has no button and no eraser end).
+- Design: a small Go note daemon listens while note mode is active; strokes go to the
+  framebuffer with regional DU/A2 updates; the layer is stored under `/home/root/tabloid/`
+  and redrawn by the daemon after every page push (a GC16 page redraw must not eat notes).
+- Erase input is the open question (USER DECISION): candidates — (a) an on-screen eraser
+  chip in the quadrant tapped with the pen (erase last stroke / erase all), (b) a footer
+  chip, (c) a hover gesture if the spike shows hover data.
+- Note mode is a sub-state of dashboard mode and interacts with item 4's toggle.
+- Known risks: i.MX6SL input latency, regional update budget per stroke, pen jitter.
+
+## Open decisions (user)
+
+1. Quote source and rotation (zenquotes daily vs per-push vs other).
+2. Meme/comic sources: curated comics only, or add open meme endpoints.
+3. Erase input mechanism for notes.
+4. Accept the boot-enabled watcher for on-device mode switching (item 4).
+5. Note-mode entry gesture (double short press? long press reserved for mode toggle?).
