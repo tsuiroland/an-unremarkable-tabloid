@@ -113,7 +113,9 @@ def cmd_push(a: argparse.Namespace, quiet_offline: bool = False) -> None:
             panel, _ = build(a.dir, battery=battery, at=getattr(a, "at", None))
         out = a.dir / "out"
         extra: dict[str, bytes] = {}
-        for name in ("clock.json", "clock-glyphs.png", "status-glyphs.png"):  # the clock daemon's inputs, if rendered
+        # Atlases first, clock.json last: a daemon reload mid-push must never
+        # see a new geometry before the atlas that matches it.
+        for name in ("clock-glyphs.png", "status-glyphs.png", "clock.json"):
             f = out / name
             if f.exists():
                 extra[name] = f.read_bytes()
