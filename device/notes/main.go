@@ -1,0 +1,775 @@
+// Command tabloid-notes turns the dashboard's middle quadrant into a writing
+// surface for the EMR pen while note mode is on, and keeps the strokes across
+// page pushes.
+//
+// The host renders three chips at the bottom of the middle column (draw / undo
+// / clear) and pushes their panel-coordinate rects in notes.json; this daemon
+// watches the Wacom digitizer: a pen tap on a chip acts on it, a pen touch
+// inside the quadrant draws a stroke (pressure-scaled width) with fast DU
+// updates, and everything drawn is saved to notes-strokes.json as it is
+// finished so a page push or a restart never loses it.
+//
+// Entering note mode saves the quadrant's pixels (epdc ReadRect) and blanks
+// the area to a bordered white surface; leaving restores them, so the
+// calendar underneath is never eaten. The mode resets when the host pushes a
+// new page (dashboard.png mtime changes) — the pushed page owns the screen.
+//
+// It runs as a transient unit started by the host after every push, gated by
+// [notes] enabled. All writes stay inside /home/root/tabloid.
+package main
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"flag"
+	"image"
+	"image/color"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"tabloid-show/epdc"
+)
+
+// evdev constants (same 16-byte event layout the clock and mode watchers use).
+const (
+	evSyn = 0x00
+	evKey = 0x01
+	evAbs = 0x03
+
+	absX        = 0x00
+	absY        = 0x01
+	absPressure = 0x18 // 24
+	absDistance = 0x1a // 26
+
+	btnToolPen = 0x140 // 320 proximity
+	btnTouch   = 0x14a // 330 tip contact
+
+	synReport = 0x00
+)
+
+type evdevEvent struct {
+	Type, Code uint16
+	Value      int32
+}
+
+func decodeEvent(b []byte) (evdevEvent, bool) {
+	if len(b) != 16 {
+		return evdevEvent{}, false
+	}
+	return evdevEvent{
+		Type:  binary.LittleEndian.Uint16(b[8:10]),
+		Code:  binary.LittleEndian.Uint16(b[10:12]),
+		Value: int32(binary.LittleEndian.Uint32(b[12:16])),
+	}, true
+}
+
+// absinfo is struct input_absinfo (6 x int32).
+type absinfo struct {
+	Value, Minimum, Maximum, Fuzz, Flat, Resolution int32
+}
+
+const iocRead = 2 // _IOC_READ on 32-bit ARM
+
+func ioctlAbs(fd, axis uintptr) (absinfo, error) {
+	req := uintptr(iocRead)<<30 | uintptr(24)<<16 | uintptr('E')<<8 | uintptr(0x40+axis)
+	var ai absinfo
+	if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, fd, req, uintptr(unsafe.Pointer(&ai))); errno != 0 {
+		return absinfo{}, errno
+	}
+	return ai, nil
+}
+
+// eventDeviceFrom parses a /proc/bus/input/devices listing for a device whose
+// name contains want.
+func eventDeviceFrom(listing, want string) string {
+	name := ""
+	for _, line := range strings.Split(listing, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "N: Name="):
+			name = strings.Trim(strings.TrimPrefix(line, "N: Name="), "\"")
+		case strings.HasPrefix(line, "H: Handlers=") && strings.Contains(name, want):
+			for _, f := range strings.Fields(strings.TrimPrefix(line, "H: Handlers=")) {
+				if strings.HasPrefix(f, "event") {
+					return "/dev/input/" + f
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// ---- geometry ----
+
+type rect struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+	W int `json:"w"`
+	H int `json:"h"`
+}
+
+func (r rect) contains(x, y int) bool {
+	return x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H
+}
+
+type geometry struct {
+	Quadrant rect            `json:"quadrant"`
+	Chips    map[string]rect `json:"chips"` // draw / undo / clear
+}
+
+// ---- strokes ----
+
+type point struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+	W int `json:"w"`
+}
+
+type stroke struct {
+	Points []point `json:"points"`
+}
+
+type strokeFile struct {
+	Version int      `json:"version"`
+	Strokes []stroke `json:"strokes"`
+}
+
+func loadStrokes(path string) ([]stroke, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var sf strokeFile
+	if err := json.Unmarshal(data, &sf); err != nil {
+		return nil, err
+	}
+	return sf.Strokes, nil
+}
+
+func saveStrokes(path string, strokes []stroke) error {
+	sf := strokeFile{Version: 1, Strokes: strokes}
+	data, err := json.Marshal(sf)
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path) // atomic: a crash never leaves a half file
+}
+
+// ---- capture state machine (pure, unit-tested) ----
+
+// penState tracks one digitizer and turns events into drawing actions.
+type penState struct {
+	Quad           rect
+	Chips          map[string]rect
+	ScaleX, ScaleY float64 // raw counts -> panel px
+	MaxPressure    int32
+	Writing        bool // note mode on: the quadrant is a writing surface
+
+	near     bool // BTN_TOOL_PEN 1: the pen is in range
+	touching bool // BTN_TOUCH 1: the tip is on the glass
+	x, y     int  // last raw position
+	pressure int32
+	stroking bool
+}
+
+func (p *penState) panel() (int, int) {
+	return int(float64(p.x) * p.ScaleX), int(float64(p.y) * p.ScaleY)
+}
+
+// action is what the painter should do for an event.
+type action int
+
+const (
+	actNone action = iota
+	actToggleNotes
+	actUndo
+	actClear
+	actStrokeStart
+	actStrokeMove
+	actStrokeEnd
+)
+
+// step consumes one event and returns the action plus, for stroke actions,
+// the panel-space point and pressure width.
+func (p *penState) step(ev evdevEvent) (action, point) {
+	switch ev.Type {
+	case evKey:
+		switch ev.Code {
+		case btnToolPen:
+			p.near = ev.Value != 0
+			if !p.near {
+				// Pen left the glass range: end whatever was happening.
+				p.touching, p.stroking = false, false
+				return actStrokeEnd, point{}
+			}
+		case btnTouch:
+			if ev.Value == 1 && !p.touching {
+				p.touching = true
+				px, py := p.panel()
+				for name, act := range map[string]action{"draw": actToggleNotes, "undo": actUndo, "clear": actClear} {
+					if r, ok := p.Chips[name]; ok && r.contains(px, py) {
+						p.touching = false // a tap, not a stroke
+						return act, point{X: px, Y: py}
+					}
+				}
+				if p.Writing && p.Quad.contains(px, py) {
+					p.stroking = true
+					return actStrokeStart, point{X: px, Y: py, W: p.penWidth()}
+				}
+			} else if ev.Value == 0 && p.touching {
+				p.touching = false
+				if p.stroking {
+					p.stroking = false
+					return actStrokeEnd, point{}
+				}
+			}
+		}
+	case evAbs:
+		switch ev.Code {
+		case absX, absY:
+			if ev.Code == absX {
+				p.x = int(ev.Value)
+			} else {
+				p.y = int(ev.Value)
+			}
+			if p.stroking && p.touching {
+				px, py := p.panel()
+				return actStrokeMove, point{X: px, Y: py, W: p.penWidth()}
+			}
+		case absPressure:
+			p.pressure = ev.Value
+		}
+	}
+	return actNone, point{}
+}
+
+// penWidth maps pressure to an ink width 1..4.
+func (p *penState) penWidth() int {
+	if p.MaxPressure <= 0 {
+		return 2
+	}
+	return 1 + int(3*float64(p.pressure)/float64(p.MaxPressure))
+}
+
+// ---- painter (fb-backed; faked in tests) ----
+
+const borderPx = 3
+
+// painter owns the quadrant buffer and the framebuffer.
+type painter struct {
+	fb      *epdc.FB
+	quad    rect
+	buf     *image.Gray // bounds start at (quad.X, quad.Y): absolute coordinates
+	saved   *image.Gray // pixels beneath, captured on entering note mode
+	pending image.Rectangle
+	lastFl  time.Time
+	now     func() time.Time
+}
+
+func newPainter(fb *epdc.FB, quad rect) *painter {
+	return &painter{
+		fb:   fb,
+		quad: quad,
+		buf:  image.NewGray(image.Rect(quad.X, quad.Y, quad.X+quad.W, quad.Y+quad.H)),
+		now:  time.Now,
+	}
+}
+
+func (pt *painter) clearWhite() {
+	g := color.Gray{Y: 255}
+	for y := pt.quad.Y; y < pt.quad.Y+pt.quad.H; y++ {
+		for x := pt.quad.X; x < pt.quad.X+pt.quad.W; x++ {
+			pt.buf.SetGray(x, y, g)
+		}
+	}
+	pt.drawBorder()
+}
+
+func (pt *painter) drawBorder() {
+	c := color.Gray{Y: 90}
+	x1, y1 := pt.quad.X+pt.quad.W-1, pt.quad.Y+pt.quad.H-1
+	for i := 0; i < borderPx; i++ {
+		for x := pt.quad.X + i; x <= x1-i; x++ {
+			pt.buf.SetGray(x, pt.quad.Y+i, c)
+			pt.buf.SetGray(x, y1-i, c)
+		}
+		for y := pt.quad.Y + i; y <= y1-i; y++ {
+			pt.buf.SetGray(pt.quad.X+i, y, c)
+			pt.buf.SetGray(x1-i, y, c)
+		}
+	}
+}
+
+// paintDot stamps one ink dot (a w x w square centred on the point).
+func (pt *painter) paintDot(x, y, w int) {
+	half := w / 2
+	c := color.Gray{Y: 0}
+	for dy := -half; dy <= w-1-half; dy++ {
+		for dx := -half; dx <= w-1-half; dx++ {
+			px, py := x+dx, y+dy
+			if px < pt.quad.X+borderPx || px >= pt.quad.X+pt.quad.W-borderPx ||
+				py < pt.quad.Y+borderPx || py >= pt.quad.Y+pt.quad.H-borderPx {
+				continue // keep the border and never bleed outside the quadrant
+			}
+			pt.buf.SetGray(px, py, c)
+			if pt.pending.Empty() {
+				pt.pending = image.Rect(px, py, px+1, py+1)
+			} else {
+				pt.pending = pt.pending.Union(image.Rect(px, py, px+1, py+1))
+			}
+		}
+	}
+}
+
+// segment paints a line from a to b (Bresenham steps with ink dots).
+func (pt *painter) segment(a, b point, w int) {
+	dx, dy := abs(b.X-a.X), abs(b.Y-a.Y)
+	steps := max(dx, dy)
+	if steps == 0 {
+		pt.paintDot(a.X, a.Y, w)
+		return
+	}
+	for i := 0; i <= steps; i++ {
+		x := a.X + (b.X-a.X)*i/steps
+		y := a.Y + (b.Y-a.Y)*i/steps
+		pt.paintDot(x, y, w)
+	}
+}
+
+// flush writes the accumulated dirty bbox to the framebuffer and asks the
+// EPDC for a fast partial update, but never more often than minInterval.
+func (pt *painter) flush(minInterval time.Duration) error {
+	if pt.pending.Empty() {
+		return nil
+	}
+	if pt.now().Sub(pt.lastFl) < minInterval {
+		return nil // the bbox keeps accumulating; the next event flushes it
+	}
+	// a little bleed around the ink for the partial update's edges
+	r := image.Rect(pt.pending.Min.X-2, pt.pending.Min.Y-2, pt.pending.Max.X+3, pt.pending.Max.Y+3)
+	r = r.Intersect(pt.buf.Bounds())
+	sub := pt.buf.SubImage(r).(*image.Gray)
+	if err := pt.fb.WriteRect(sub, r.Min.Y, r.Min.X); err != nil {
+		return err
+	}
+	if err := pt.fb.Update(epdc.Rect{
+		Top: uint32(r.Min.Y), Left: uint32(r.Min.X),
+		Width: uint32(r.Dx()), Height: uint32(r.Dy()),
+	}, epdc.WaveDU, epdc.ModePartial); err != nil {
+		return err
+	}
+	pt.pending = image.Rectangle{}
+	pt.lastFl = pt.now()
+	return nil
+}
+
+// repaint rewrites the whole quadrant (white, border, all strokes) with one
+// grey-keeping GC16 update: used on enter, undo and clear.
+func (pt *painter) repaint(quad rect, strokes []stroke) error {
+	pt.clearWhite()
+	for _, s := range strokes {
+		for i := 1; i < len(s.Points); i++ {
+			pt.segment(s.Points[i-1], s.Points[i], s.Points[i].W)
+		}
+		if len(s.Points) == 1 {
+			pt.paintDot(s.Points[0].X, s.Points[0].Y, s.Points[0].W)
+		}
+	}
+	if err := pt.fb.WriteRect(pt.buf, quad.Y, quad.X); err != nil {
+		return err
+	}
+	return pt.fb.Update(epdc.Rect{
+		Top: uint32(quad.Y), Left: uint32(quad.X),
+		Width: uint32(quad.W), Height: uint32(quad.H),
+	}, epdc.WaveGC16, epdc.ModePartial)
+}
+
+// saveQuad captures the pixels beneath the quadrant.
+func (pt *painter) saveQuad() error {
+	g, err := pt.fb.ReadRect(pt.quad.Y, pt.quad.X, pt.quad.W, pt.quad.H)
+	if err != nil {
+		return err
+	}
+	pt.saved = g
+	return nil
+}
+
+// restoreQuad puts the saved pixels back (leaving note mode).
+func (pt *painter) restoreQuad() error {
+	if pt.saved == nil {
+		return nil
+	}
+	if err := pt.fb.WriteRect(pt.saved, pt.quad.Y, pt.quad.X); err != nil {
+		return err
+	}
+	pt.saved = nil
+	return pt.fb.Update(epdc.Rect{
+		Top: uint32(pt.quad.Y), Left: uint32(pt.quad.X),
+		Width: uint32(pt.quad.W), Height: uint32(pt.quad.H),
+	}, epdc.WaveGC16, epdc.ModePartial)
+}
+
+// invertChip flips a chip rect's pixels (the note-mode indicator: the draw
+// chip reads inverted while writing). Pure pixel flipping — no daemon text.
+func (pt *painter) invertChip(r rect) error {
+	g, err := pt.fb.ReadRect(r.Y, r.X, r.W, r.H)
+	if err != nil {
+		return err
+	}
+	for y := r.Y; y < r.Y+r.H; y++ {
+		for x := r.X; x < r.X+r.W; x++ {
+			g.SetGray(x, y, color.Gray{Y: 255 - g.GrayAt(x, y).Y})
+		}
+	}
+	if err := pt.fb.WriteRect(g, r.Y, r.X); err != nil {
+		return err
+	}
+	return pt.fb.Update(epdc.Rect{
+		Top: uint32(r.Y), Left: uint32(r.X),
+		Width: uint32(r.W), Height: uint32(r.H),
+	}, epdc.WaveGL16, epdc.ModePartial)
+}
+
+func abs(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func max(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+// ---- daemon ----
+
+type notesDaemon struct {
+	dir         string
+	fbPath      string
+	input       string // digitizer device; auto-detected when empty
+	hold        time.Duration
+	geometry    geometry
+	strokes     []stroke
+	strokesPath string
+	painter     *painter
+	writing     bool
+	pageMod     time.Time
+	geomMod     time.Time
+}
+
+func (d *notesDaemon) path(name string) string { return filepath.Join(d.dir, name) }
+
+func (d *notesDaemon) busy() bool {
+	_, err := os.Stat(d.path("busy"))
+	return err == nil
+}
+
+// pageChanged reloads strokes/geometry and leaves note mode when the host
+// pushed a new page: the pushed page owns the quadrant.
+func (d *notesDaemon) pageChanged() {
+	if st, err := os.Stat(d.path("dashboard.png")); err == nil {
+		if !st.ModTime().Equal(d.pageMod) {
+			d.pageMod = st.ModTime()
+			if d.writing {
+				d.writing = false
+				d.painter.saved = nil // the page is new; restoring old pixels would corrupt it
+				log.Printf("notes: page pushed; note mode reset (strokes kept on disk)")
+			}
+		}
+	}
+	if st, err := os.Stat(d.path("notes.json")); err == nil {
+		if !st.ModTime().Equal(d.geomMod) {
+			d.geomMod = st.ModTime()
+			if data, err := os.ReadFile(d.path("notes.json")); err == nil {
+				if err := json.Unmarshal(data, &d.geometry); err != nil {
+					log.Printf("notes: bad notes.json: %v", err)
+				} else {
+					d.painter.quad = d.geometry.Quadrant
+					log.Printf("notes: geometry reloaded (quadrant %v)", d.geometry.Quadrant)
+				}
+			}
+		}
+	}
+}
+
+// toggle switches note mode on/off.
+func (d *notesDaemon) toggle() {
+	quad := d.geometry.Quadrant
+	if d.writing {
+		d.writing = false
+		if err := d.painter.restoreQuad(); err != nil {
+			log.Printf("notes: restore failed: %v", err)
+		}
+		if r, ok := d.geometry.Chips["draw"]; ok {
+			_ = d.painter.invertChip(r) // un-invert
+		}
+		log.Printf("notes: note mode off")
+		return
+	}
+	if err := d.painter.saveQuad(); err != nil {
+		log.Printf("notes: cannot save the quadrant: %v", err)
+		return
+	}
+	d.writing = true
+	_ = d.painter.repaint(quad, d.strokes)
+	if r, ok := d.geometry.Chips["draw"]; ok {
+		_ = d.painter.invertChip(r)
+	}
+	log.Printf("notes: note mode on (%d strokes on disk)", len(d.strokes))
+}
+
+func (d *notesDaemon) handle(act action, pt point) {
+	switch act {
+	case actToggleNotes:
+		d.toggle()
+	case actUndo:
+		if !d.writing || len(d.strokes) == 0 {
+			return
+		}
+		d.strokes = d.strokes[:len(d.strokes)-1]
+		if err := saveStrokes(d.strokesPath, d.strokes); err != nil {
+			log.Printf("notes: save failed: %v", err)
+		}
+		_ = d.painter.repaint(d.geometry.Quadrant, d.strokes)
+		log.Printf("notes: undo (%d strokes left)", len(d.strokes))
+	case actClear:
+		if !d.writing {
+			return
+		}
+		d.strokes = nil
+		if err := saveStrokes(d.strokesPath, d.strokes); err != nil {
+			log.Printf("notes: save failed: %v", err)
+		}
+		_ = d.painter.repaint(d.geometry.Quadrant, d.strokes)
+		log.Printf("notes: cleared")
+	case actStrokeStart:
+		if !d.writing {
+			return
+		}
+		d.strokes = append(d.strokes, stroke{Points: []point{pt}})
+		d.painter.paintDot(pt.X, pt.Y, pt.W)
+	case actStrokeMove:
+		if !d.writing || len(d.strokes) == 0 {
+			return
+		}
+		cur := &d.strokes[len(d.strokes)-1]
+		prev := cur.Points[len(cur.Points)-1]
+		if prev.X == pt.X && prev.Y == pt.Y {
+			return
+		}
+		cur.Points = append(cur.Points, pt)
+		d.painter.segment(prev, pt, pt.W)
+	case actStrokeEnd:
+		if !d.writing || len(d.strokes) == 0 {
+			return
+		}
+		if err := saveStrokes(d.strokesPath, d.strokes); err != nil {
+			log.Printf("notes: save failed: %v", err)
+			return
+		}
+		// flush any pending ink right away
+		if err := d.painter.flush(0); err != nil {
+			log.Printf("notes: flush failed: %v", err)
+		}
+		log.Printf("notes: stroke %d saved (%d points)", len(d.strokes), len(d.strokes[len(d.strokes)-1].Points))
+	}
+}
+
+// ---- probe ----
+
+// runProbe prints the digitizer's axis ranges and any live tool events for
+// duration — the spike evidence for coordinate scaling and pressure.
+func runProbe(input string, duration time.Duration) error {
+	f, err := os.Open(input)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	for _, axis := range []struct {
+		name string
+		id   uintptr
+	}{{"ABS_X", absX}, {"ABS_Y", absY}, {"ABS_PRESSURE", absPressure}, {"ABS_DISTANCE", absDistance}} {
+		ai, err := ioctlAbs(f.Fd(), axis.id)
+		if err != nil {
+			log.Printf("probe: %s: ioctl failed: %v", axis.name, err)
+			continue
+		}
+		log.Printf("probe: %-13s min=%d max=%d fuzz=%d flat=%d", axis.name, ai.Minimum, ai.Maximum, ai.Fuzz, ai.Flat)
+	}
+	log.Printf("probe: watching events for %s (write with the pen to see tool/touch/pressure)", duration)
+	deadline := time.Now().Add(duration)
+	buf := make([]byte, 16)
+	for time.Now().Before(deadline) {
+		if n, err := f.Read(buf); err == nil && n == 16 {
+			if ev, ok := decodeEvent(buf); ok {
+				switch {
+				case ev.Type == evKey && ev.Code == btnToolPen:
+					log.Printf("probe: BTN_TOOL_PEN=%d (proximity)", ev.Value)
+				case ev.Type == evKey && ev.Code == btnTouch:
+					log.Printf("probe: BTN_TOUCH=%d (tip)", ev.Value)
+				case ev.Type == evAbs && ev.Code == absPressure && ev.Value > 0:
+					log.Printf("probe: pressure=%d", ev.Value)
+				case ev.Type == evAbs && (ev.Code == absX || ev.Code == absY):
+					log.Printf("probe: %s=%d", map[uint16]string{absX: "X", absY: "Y"}[ev.Code], ev.Value)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func main() {
+	dir := flag.String("dir", "/home/root/tabloid", "state directory")
+	fbPath := flag.String("fb", "/dev/fb0", "framebuffer device")
+	input := flag.String("input", "", "digitizer device (default: auto from /proc/bus/input/devices)")
+	probe := flag.Bool("probe", false, "print digitizer axis ranges and watch events for 5s, then exit")
+	probeFor := flag.Duration("probe-for", 5*time.Second, "how long -probe watches events")
+	flushEvery := flag.Duration("flush", 45*time.Millisecond, "minimum interval between EPDC ink updates")
+	flag.Parse()
+
+	listing, err := os.ReadFile("/proc/bus/input/devices")
+	if err != nil {
+		log.Fatalf("notes: cannot read input devices: %v", err)
+	}
+	dev := *input
+	if dev == "" {
+		dev = eventDeviceFrom(string(listing), "Wacom")
+	}
+	if dev == "" {
+		log.Fatal("notes: no Wacom digitizer in /proc/bus/input/devices")
+	}
+	if *probe {
+		if err := runProbe(dev, *probeFor); err != nil {
+			log.Fatalf("notes: probe failed: %v", err)
+		}
+		return
+	}
+
+	geomData, err := os.ReadFile(filepath.Join(*dir, "notes.json"))
+	if err != nil {
+		log.Fatalf("notes: no notes.json (the host pushes it before starting the daemon): %v", err)
+	}
+	var geom geometry
+	if err := json.Unmarshal(geomData, &geom); err != nil {
+		log.Fatalf("notes: bad notes.json: %v", err)
+	}
+	fb, err := epdc.Open(*fbPath)
+	if err != nil {
+		log.Fatalf("notes: cannot open %s: %v", *fbPath, err)
+	}
+	defer fb.Close()
+
+	// Digitizer axis ranges: the scale from raw counts to panel pixels. If the
+	// ioctl is unavailable, fall back to the rM1 panel 1:1 (the panel is
+	// 1404x1872 and the glass reports panel-sized counts on this firmware).
+	scaleX, scaleY := 1.0, 1.0
+	maxPressure := int32(0)
+	if f, err := os.Open(dev); err == nil {
+		if ai, err := ioctlAbs(f.Fd(), absX); err == nil && ai.Maximum > 0 {
+			scaleX = float64(fb.Info().Xres) / float64(ai.Maximum)
+		}
+		if ai, err := ioctlAbs(f.Fd(), absY); err == nil && ai.Maximum > 0 {
+			scaleY = float64(fb.Info().Yres) / float64(ai.Maximum)
+		}
+		if ai, err := ioctlAbs(f.Fd(), absPressure); err == nil {
+			maxPressure = ai.Maximum
+		}
+		f.Close()
+	}
+
+	strokes, _ := loadStrokes(filepath.Join(*dir, "notes-strokes.json"))
+
+	d := &notesDaemon{
+		dir:         *dir,
+		fbPath:      *fbPath,
+		geometry:    geom,
+		strokes:     strokes,
+		strokesPath: filepath.Join(*dir, "notes-strokes.json"),
+		writing:     false,
+		painter:     newPainter(fb, geom.Quadrant),
+	}
+	d.painter.lastFl = time.Now().Add(-*flushEvery)
+	if st, err := os.Stat(d.path("dashboard.png")); err == nil {
+		d.pageMod = st.ModTime()
+	}
+	if st, err := os.Stat(d.path("notes.json")); err == nil {
+		d.geomMod = st.ModTime()
+	}
+
+	pen := &penState{
+		Quad: geom.Quadrant, Chips: geom.Chips,
+		ScaleX: scaleX, ScaleY: scaleY,
+		MaxPressure: maxPressure, Writing: false,
+	}
+
+	inf, err := os.Open(dev)
+	if err != nil {
+		log.Fatalf("notes: cannot open %s: %v", dev, err)
+	}
+	defer inf.Close()
+	log.Printf("notes: watching %s (scale %.3f x %.3f, max pressure %d), quadrant %+v, %d strokes on disk",
+		dev, scaleX, scaleY, maxPressure, geom.Quadrant, len(d.strokes))
+
+	events := make(chan evdevEvent, 64)
+	go func() {
+		buf := make([]byte, 16)
+		for {
+			n, err := inf.Read(buf)
+			if err != nil || n != 16 {
+				log.Printf("notes: digitizer read failed, watcher stopped: %v", err)
+				close(events)
+				return
+			}
+			if ev, ok := decodeEvent(buf); ok {
+				events <- ev
+			}
+		}
+	}()
+
+	pageTicker := time.NewTicker(2 * time.Second)
+	defer pageTicker.Stop()
+	flushTicker := time.NewTicker(*flushEvery)
+	defer flushTicker.Stop()
+	for {
+		select {
+		case ev, ok := <-events:
+			if !ok {
+				return
+			}
+			if d.busy() {
+				continue // a push is uploading; do not scribble over it
+			}
+			act, pt := pen.step(ev)
+			if act != actNone {
+				d.handle(act, pt)
+			}
+		case <-pageTicker.C:
+			d.pageChanged()
+		case <-flushTicker.C:
+			if d.writing {
+				if err := d.painter.flush(*flushEvery); err != nil {
+					log.Printf("notes: flush failed: %v", err)
+				}
+			}
+		}
+	}
+}

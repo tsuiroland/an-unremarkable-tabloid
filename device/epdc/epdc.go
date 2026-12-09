@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"image"
+	"image/color"
 	"os"
 	"syscall"
 	"unsafe"
@@ -203,4 +204,47 @@ func readScreen(f *os.File) (Screen, error) {
 		s.LineLength = s.XresVirtual * s.Bpp / 8
 	}
 	return s, nil
+}
+
+// ReadRect reads the rectangle at (top, left) sized dx x dy from the
+// framebuffer into a Gray image whose bounds start at (left, top), decoding
+// per the screen depth. Used to save panel pixels before overwriting them
+// (the notes daemon saves the calendar quadrant before turning it into a
+// writing surface, and restores it on exit).
+func (fb *FB) ReadRect(top, left, dx, dy int) (*image.Gray, error) {
+	s := fb.screen
+	if top < 0 || left < 0 || dx <= 0 || dy <= 0 ||
+		top+dy > int(s.Yres) || left+dx > int(s.Xres) {
+		return nil, fmt.Errorf("ReadRect: %dx%d at (%d,%d) outside %dx%d screen",
+			dx, dy, left, top, s.Xres, s.Yres)
+	}
+	bytesPP := int(s.Bpp / 8)
+	g := image.NewGray(image.Rect(left, top, left+dx, top+dy))
+	row := make([]byte, dx*bytesPP)
+	for y := top; y < top+dy; y++ {
+		offset := (int64(s.Yoffset) + int64(y)) * int64(s.LineLength) + int64(left)*int64(bytesPP)
+		if _, err := fb.f.ReadAt(row, offset); err != nil && err.Error() != "EOF" {
+			return nil, err
+		}
+		for x := left; x < left+dx; x++ {
+			p := (x - left) * bytesPP
+			var v uint8
+			switch bytesPP {
+			case 1:
+				v = row[p]
+			case 2: // RGB565, little endian
+				c := binary.LittleEndian.Uint16(row[p:])
+				r := uint32(c>>11) & 0x1f
+				gg := uint32(c>>5) & 0x3f
+				b := uint32(c) & 0x1f
+				v = uint8((r*210 + gg*110 + b*41) / 361)
+			case 4: // XRGB8888
+				v = row[p]
+			default:
+				return nil, fmt.Errorf("unsupported framebuffer depth %d bpp", s.Bpp)
+			}
+			g.SetGray(x, y, color.Gray{Y: v})
+		}
+	}
+	return g, nil
 }
