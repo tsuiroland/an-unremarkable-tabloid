@@ -27,6 +27,7 @@ DEFAULTS: dict[str, Any] = {
     "ticktick": {"enabled": False, "lists": [], "only_due": False, "days_ahead": 2, "max_items": 7},
     "sports": [],
     "notes": {"file": "notes.md", "title": "Notes"},
+    "pen": {"enabled": True},
     "quotes": {"enabled": True, "api": "https://zenquotes.io/api/random",
                "name": "zenquotes.io", "file": "quotes.txt"},
     "schedule": {"minutes": 30},

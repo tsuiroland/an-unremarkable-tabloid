@@ -246,6 +246,21 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
         # Ink metrics of the footer face at the footer size: the daemon aligns the
         # word's ink top with the phrase's ink top through these (see h_css below).
         # Await the webfonts first: a fallback face would report the wrong ascent.
+        # Pen-notes geometry (item 6): the calendar quadrant above the chip bar,
+        # plus each chip, in PAGE coordinates — mapped to panel coords below.
+        # Only on screens that have the calendar column at all (lowbattery does
+        # not): checking presence first avoids a 30 s locator timeout there.
+        if page.evaluate("!!document.querySelector('.cal') && !!document.querySelector('#notesbar')"):
+            cal = page.locator(".cal").bounding_box()
+            bar = page.locator("#notesbar").bounding_box()
+            if cal and bar and bar["y"] > cal["y"]:
+                geom["notes_quad_page"] = [cal["x"], cal["y"], cal["width"], bar["y"] - cal["y"] - 6]
+                chips = {}
+                for name in ("draw", "undo", "clear"):
+                    b = page.locator(f"#chip-{name}").bounding_box()
+                    if b:
+                        chips[name] = [b["x"], b["y"], b["width"], b["height"]]
+                geom["notes_chips_page"] = chips
         geom["ink"] = page.evaluate("""() => document.fonts.ready.then(() => {
             const c = document.createElement('canvas').getContext('2d');
             const fs = parseFloat(getComputedStyle(document.querySelector('footer')).fontSize);
@@ -317,4 +332,15 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
             cj["status"] = {"x": px, "y": py, "w": pw2, "h": ph2}
             cj["status_cw"], cj["status_ch"] = scw, sch
         (out_dir / "clock.json").write_text(json.dumps(cj, indent=2) + "\n", "utf-8")
+    # notes.json (item 6): quadrant + chips in PANEL coordinates for the
+    # tabloid-notes daemon. Written when [pen] is enabled and both boxes measured.
+    if cfg.get("pen", {}).get("enabled", True) and geom.get("notes_quad_page"):
+        q = geom["notes_quad_page"]
+        qx, qy, qw, qh = to_panel_rect(tuple(q), rotate, w, h)
+        chips = {}
+        for name, page_rect in geom.get("notes_chips_page", {}).items():
+            cx, cy, cw2, ch2 = to_panel_rect(tuple(page_rect), rotate, w, h)
+            chips[name] = {"x": cx, "y": cy, "w": cw2, "h": ch2}
+        nj = {"quadrant": {"x": qx, "y": qy, "w": qw, "h": qh}, "chips": chips}
+        (out_dir / "notes.json").write_text(json.dumps(nj, indent=2) + "\n", "utf-8")
     return panel, preview

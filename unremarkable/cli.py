@@ -126,12 +126,13 @@ def cmd_push(a: argparse.Namespace, quiet_offline: bool = False) -> None:
         extra: dict[str, bytes] = {}
         # Atlases first, clock.json last: a daemon reload mid-push must never
         # see a new geometry before the atlas that matches it.
-        for name in ("clock-glyphs.png", "status-glyphs.png", "clock.json"):
+        for name in ("clock-glyphs.png", "status-glyphs.png", "clock.json", "notes.json"):
             f = out / name
             if f.exists():
                 extra[name] = f.read_bytes()
         t.show(panel.read_bytes(), extra)
         t.start_mode(bool(cfg["tablet"].get("mode_switch")))
+        t.start_note(bool(cfg.get("pen", {}).get("enabled", True)))
         log("dashboard updated on the tablet" + (" (sleeping until the next refresh)" if t.sleep else ""))
     except device.TabletError as e:
         if quiet_offline:

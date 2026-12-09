@@ -66,6 +66,7 @@ def load_env(base: Path) -> dict[str, str]:
 SLEEP_UNIT = "tabloid-sleep"
 CLOCK_UNIT = "tabloid-clock"
 MODE_UNIT = "tabloid-mode"
+NOTES_UNIT = "tabloid-notes"
 
 
 def local_offset() -> int:
@@ -395,6 +396,35 @@ class Tablet:
         self.run(f"systemctl stop {MODE_UNIT} 2>/dev/null; systemctl reset-failed {MODE_UNIT} 2>/dev/null; true",
                  check=False)
 
+    def start_note(self, enabled: bool) -> None:
+        """Start the pen-notes daemon as a transient unit, mirroring start_mode:
+        upload-on-demand, hash-vs-marker restart, never fatal. The daemon itself
+        resets note mode when a new page is pushed (it watches dashboard.png)."""
+        if not enabled:
+            return
+        d = shlex.quote(self.remote_dir)
+        # The tablet-side name drops the arch suffix, like tabloid-clock.
+        binary = shlex.quote(posixpath.join(self.remote_dir, "tabloid-notes"))
+        if self.run(f"test -x {binary} && echo yes", check=False).strip() != "yes":
+            blob = resources.files("unremarkable").joinpath("bin/tabloid-notes-armv7").read_bytes()
+            self.put(blob, posixpath.join(self.remote_dir, "tabloid-notes"), mode="755")
+        if self.run(f"systemctl is-active {NOTES_UNIT}", check=False).strip() == "active":
+            cur = self.run(f"sha256sum {binary} 2>/dev/null | cut -d' ' -f1", check=False).strip()
+            mark = self.run(f"cat {d}/notes-version 2>/dev/null", check=False).strip()
+            if cur and cur == mark:
+                return  # the running daemon is current
+        self.stop_note()
+        out = self.run(f"systemd-run --unit={NOTES_UNIT} --collect {binary} -dir {self.remote_dir} "
+                       f"2>&1 || echo __notes_start_failed__", check=False)
+        if "__notes_start_failed__" in out:
+            print(f"warning: notes daemon not started: {out.strip()}", file=sys.stderr)
+            return
+        self.run(f"sha256sum {binary} 2>/dev/null | cut -d' ' -f1 > {d}/notes-version", check=False)
+
+    def stop_note(self) -> None:
+        self.run(f"systemctl stop {NOTES_UNIT} 2>/dev/null; systemctl reset-failed {NOTES_UNIT} 2>/dev/null; true",
+                 check=False)
+
     def start_sleeping(self) -> None:
         """(Re)start the sleep loop as a transient unit: it disappears on reboot."""
         # A Windows checkout with autocrlf has CRLF here, which the tablet's shell can't run.
@@ -416,6 +446,7 @@ class Tablet:
                  check=False)
 
     def restore(self) -> None:
+        self.stop_note()
         self.stop_mode()
         self.stop_clock()
         self.stop_sleeping()

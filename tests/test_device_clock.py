@@ -191,6 +191,7 @@ def test_cmd_push_passes_extra(tmp_path, monkeypatch):
         return "ok"
 
     monkeypatch.setattr(device.Tablet, "show", fake_show)
+    monkeypatch.setattr(device.Tablet, "start_note", lambda self, enabled: None)
 
     a = argparse.Namespace(dir=tmp_path)
 
@@ -318,6 +319,7 @@ def test_cmd_push_single_file_extra(tmp_path, monkeypatch):
     captured: dict = {}
     monkeypatch.setattr(device.Tablet, "show",
                         lambda self, png, extra=None: captured.update(extra=extra) or "ok")
+    monkeypatch.setattr(device.Tablet, "start_note", lambda self, enabled: None)
 
     out = tmp_path / "out"
     out.mkdir(exist_ok=True)
@@ -423,6 +425,7 @@ def _push_env(tmp_path, monkeypatch, shown, t):
     monkeypatch.setattr(device.Tablet, "wifi", lambda self: {"state": "up", "rssi": None})
     monkeypatch.setattr(device.Tablet, "show", lambda self, png, extra=None: shown.setdefault("shown", png))
     monkeypatch.setattr(device.Tablet, "start_mode", lambda self, enabled: shown.setdefault("mode", enabled))
+    monkeypatch.setattr(device.Tablet, "start_note", lambda self, enabled: shown.setdefault("notes", enabled))
 
     def fake_build(base, battery=None, at=None, wifi=None):
         out = base / "out"
@@ -485,3 +488,55 @@ def test_start_mode_uploads_missing_binary(tmp_path):
     assert any(name.endswith("tabloid-mode") for name, _, mode in t.puts if mode == "755"), \
         f"binary not uploaded: {t.puts}"
     assert any("systemd-run" in c and "tabloid-mode" in c for c in t.commands)
+
+
+# --- pen-notes daemon (item 6): same lifecycle rules as the mode watcher
+
+def test_start_note_disabled_is_noop(tmp_path):
+    t = FakeTablet(tmp_path)
+    t.start_note(False)
+    assert not [c for c in t.commands if "tabloid-notes" in c]
+
+
+def test_start_note_uploads_and_starts_when_missing(tmp_path):
+    t = FakeTablet(tmp_path)
+    orig = t.run
+
+    def run(command, check=True, stdin=None):  # noqa: ANN001
+        if "test -x" in command and "tabloid-notes" in command:
+            t.commands.append(command)
+            return "no\n"
+        if command.startswith("sha256sum") and "tabloid-notes" in command and "cut" in command:
+            t.commands.append(command)
+            return "notes-sha-1\n"
+        return orig(command, check=check, stdin=stdin)
+    t.run = run  # type: ignore[assignment]
+    t.is_active["tabloid-notes"] = "inactive"
+    t.start_note(True)
+    assert any(name.endswith("/tabloid-notes") for name, _, mode in t.puts if mode == "755"), t.puts
+    runs = [c for c in t.commands if "systemd-run" in c and "tabloid-notes" in c]
+    assert len(runs) == 1 and "--unit=tabloid-notes" in runs[0]
+
+
+def test_start_note_keeps_current_daemon(tmp_path):
+    t = FakeTablet(tmp_path)
+    orig = t.run
+
+    def run(command, check=True, stdin=None):  # noqa: ANN001
+        if command.startswith("sha256sum") and "tabloid-notes" in command and "cut" in command:
+            t.commands.append(command)
+            return "notes-sha-1\n"
+        if command.startswith("cat") and "notes-version" in command:
+            t.commands.append(command)
+            return "notes-sha-1\n"
+        return orig(command, check=check, stdin=stdin)
+    t.run = run  # type: ignore[assignment]
+    t.is_active["tabloid-notes"] = "active"
+    t.start_note(True)
+    assert not [c for c in t.commands if "systemd-run" in c and "tabloid-notes" in c]
+
+
+def test_restore_stops_the_notes_daemon(tmp_path):
+    t = FakeTablet(tmp_path)
+    t.restore()
+    assert any("systemctl stop tabloid-notes" in c for c in t.commands)

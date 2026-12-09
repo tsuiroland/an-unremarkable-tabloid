@@ -12,6 +12,7 @@ tests below render unremarkable.render.html() with a crafted ctx (no browser).
 from __future__ import annotations
 
 import datetime as dt
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -266,3 +267,21 @@ def test_hourly_strip_labels_do_not_wrap(tmp_path):
     labels = re.findall(r'<div class="t">([^<]*)</div>', page)
     assert labels, f"hourly strip missing although weather is fetched live: {page.count('Weather unavailable')} problems"
     assert all(re.fullmatch(r"\d{2}", lab) for lab in labels), labels
+
+
+def test_notes_geometry_written(tmp_path):
+    """[pen] on -> notes.json carries the quadrant + chips in PANEL coordinates."""
+    out = run_preview(tmp_path, "13:00")
+    nj = out / "notes.json"
+    assert nj.exists(), "pen notes enabled but notes.json missing"
+    data = json.loads(nj.read_text("utf-8"))
+    q, chips = data["quadrant"], data["chips"]
+    # panel coords: portrait 1404x1872, all values inside the panel
+    for rect in [q] + list(chips.values()):
+        assert 0 <= rect["x"] and rect["x"] + rect["w"] <= 1404, rect
+        assert 0 <= rect["y"] and rect["y"] + rect["h"] <= 1872, rect
+        assert rect["w"] > 0 and rect["h"] > 0, rect
+    assert set(chips) == {"draw", "undo", "clear"}
+    # the quadrant is the big writing band (landscape: wide), chips are small
+    assert q["w"] > 600, f"quadrant too small: {q}"
+    assert all(c["w"] * c["h"] < q["w"] * q["h"] / 2 for c in chips.values()), chips

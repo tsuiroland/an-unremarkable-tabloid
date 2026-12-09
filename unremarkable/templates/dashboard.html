@@ -130,7 +130,12 @@
                 -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
   .quote-attr { margin-top: 20px; font-size: 23px; font-weight: 500; color: var(--faint); }
 
-  /* column 2 — month view + today's/tomorrow's list */
+  /* column 2 — month view + today's/tomorrow's list + the pen-notes bar */
+  .cal { display: flex; flex-direction: column; }
+  .notesbar { margin-top: auto; padding-top: 10px; display: flex; gap: 12px; align-items: center; }
+  .nchip { border: 1.5px solid var(--ink); border-radius: 8px; padding: 3px 12px;
+           font-size: 21px; font-weight: 600; white-space: nowrap; }
+  .nhint { font-size: 19px; color: var(--faint); }
   .month .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
   .month .head .name { font-family: "Fraunces"; font-weight: 700; font-size: 40px; line-height: 1; }
   .month .head .yr { font-size: 24px; color: var(--faint); font-weight: 600; letter-spacing: 2px; }
@@ -266,6 +271,12 @@
       {% if other_line %}
       <div class="tmr">{{ 'Today' if list_day == 'tomorrow' else 'Tomorrow' }}: {% for e in other_line %}<b>{{ e.time }}</b> {{ e.title }}{{ ' · ' if not loop.last }}{% endfor %}</div>
       {% endif %}
+      <div class="notesbar" id="notesbar">
+        <span class="nchip" id="chip-draw">✎ notes</span>
+        <span class="nchip" id="chip-undo">↶ undo</span>
+        <span class="nchip" id="chip-clear">✕ clear</span>
+        <span class="nhint">pen writes here</span>
+      </div>
     </div>
 
     {#- column 3: news, past 3 h -#}
