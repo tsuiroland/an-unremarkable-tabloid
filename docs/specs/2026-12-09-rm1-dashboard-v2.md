@@ -79,30 +79,19 @@ Any arithmetic on it — the 17-level grey snap included — must run at int wid
 caused a full debug cycle on 2026-12-09; the snap now runs in int width and is
 covered by a unit test.
 
-## Progress — 2026-12-09
+## Progress — 2026-12-09 (all five items implemented; deploy verified)
 
-Implemented on rm1-dashboard (in flight, not yet released as v2.0.0):
+Supersedes the per-item notes above where the user re-ruled (2026-12-09 evening):
 
-- Item 3 (Wi-Fi in the footer): `Tablet.wifi()` reads wlan0 operstate + the first dBm
-  reading from /proc/net/wireless; the push probes it and the footer right span shows
-  "Tablet N % · Wi-Fi OK (-NN dBm) · reMarkable 1" (down / ? when unreadable).
-  No config, always on.
-- Item 2 (Daily Quotes): heading is now **Daily Quotes** everywhere (the time-of-day
-  greetings no longer override the title — explicit user ruling, 2026-12-09); under the
-  masthead, the quote text and an attribution line with the source of record. Fetch is
-  network-first (zenquotes.io by default) with a day-keyed cache in out/ and the local
-  quotes.txt as offline fallback — cache is used with "(cached)" suffix.
-  Works host-side, so battery + Wi-Fi keeps working by construction.
-  NOTE: the existing v1.0 quotes.txt source is retained as the offline fallback.
-- Item 5 (bigger comic): the comic slot is now 557x380 (was 557x300); contain-fit and
-  16-grey pipeline unchanged. Default sources stay the curated internet set
-  (warandpeas / pdl / theycantalk / xkcd) — open meme APIs remain a user decision.
-- Deferred from 1.0: proportional letter-spacing of the footer word (see section above).
-
-Still pending (need user decisions or the deferred work):
-
-- Item 6 (pen notes + erase): spike first (Wacom digitizer while the dashboard is up),
-  then the erase mechanism needs a user ruling.
+- Item 2 (Daily Quotes): lives in the old comic SLOT (557x380, bottom-left) — not under
+  the masthead. No "Daily Quotes" heading; the quote itself is bold Fraunces with the
+  attribution below. The "Good morning/afternoon/evening/night" greeting stays as the
+  masthead (explicit user re-ruling). Empty state: "Nothing to say today".
+- Item 3 (Wi-Fi): ICON ONLY in the footer right — full arcs when up, grey arcs when
+  down, dotted when unreadable. No dBm number, no "Wi-Fi OK" text (user ruling).
+  One SSH probe per push (wlan0 operstate), never fatal.
+- Item 5: the comic is RETIRED entirely — the Daily Quotes replace its slot (user
+  re-ruling); greetings keep the masthead (see item 2).
 
 ## Item 4 — implemented (2026-12-09 evening)
 
@@ -125,5 +114,25 @@ Deviations from the plan above, both deliberate:
 - Config: `[tablet] mode_switch` (default false); the user's config.toml sets
   it true (user accepted, 2026-12-09 evening). `-toggle=notes|dashboard` on the
   binary gives the host a scripted switch for tests.
-- Item 6 (pen notes + erase): spike first (Wacom digitizer while the dashboard is up),
-  then the erase mechanism needs a user ruling.
+
+## Item 6 — implemented + deployed (2026-12-09 late evening)
+
+Supersedes the "still pending" note above. The `tabloid-notes` daemon (transient
+unit started by each push when `[pen] enabled`) watches the Wacom digitizer
+(event0) while the dashboard is up:
+
+- Digitizer spike on device (EVIOCGABS, 2026-12-09): the raw frame is SWAPPED vs
+  the panel — X max 20967 spans the 1872 px side, Y max 15725 the 1404 px side,
+  pressure max 4095. Ink width maps pressure to 1..4 px; strokes persist to
+  notes-strokes.json; display updates are partial (dirty-rect) flushes ≥45 ms.
+- Erase = chips rendered at the bottom of the calendar column: tapping the pen on
+  "✎ notes" starts writing in the quadrant, "↶ undo" erases the last stroke,
+  "✕ clear" erases all (chip taps with the pen; confirm feel at demo).
+- Geometry (quadrant + chip rects) is measured per push from the rendered page
+  and pushed as notes.json in panel coordinates (same rotation mapping as
+  clock.json); pages without a calendar (lowbattery) skip it.
+- A page push resets note mode — the new page owns the screen; entering/leaving
+  note mode saves/restores the quadrant pixels (epdc.ReadRect).
+- Deployed: unit active on the tablet, real scale from the ioctl (0.0893), live
+  geometry from the 22:53 push. Pending user verification: actual pen strokes —
+  pressure feel, rendering, chip hit boxes — needs someone at the tablet.
