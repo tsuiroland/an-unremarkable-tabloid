@@ -45,23 +45,28 @@ or is a transient `systemd-run` unit. xochitl (stock UI) is only stopped, never 
    Before xochitl is stopped, a detached watchdog is armed on the tablet itself: 180 s
    later it starts xochitl again if neither the stock UI nor one of our units is running,
    so a push whose SSH session dies mid-way cannot leave a frozen screen.
-5. Tablet, USB power: `tabloid-clock` sees `clock.json` changed (mtime) and redraws the time
-   as soon as `busy` is gone. Battery: the sleep loop puts the tablet back to sleep after the
-   window; the page shows the snapshot time rendered by the host.
+5. Tablet: `tabloid-clock` sees `clock.json` changed (mtime) and redraws the time as soon
+   as `busy` is gone. Battery: with `clock.tick_on_battery` (default true, user ruling
+   2026-12-09) the daemon keeps ticking and holds the tablet awake; with it off the sleep
+   loop puts the tablet back to sleep after the window and the page shows the host-rendered
+   snapshot time.
 
-## 3. Clock daemon (`tabloid-clock`, tablet, USB power)
+## 3. Clock daemon (`tabloid-clock`, tablet)
 
 ```
 loop every second
+├─ reload clock.json when its mtime changed      ► policy + geometry + atlas
+├─ busy fresh (< 5 min)?                         ► skip this tick (a push is drawing)
 ├─ read /sys/class/power_supply/bq27441-0/status
-├─ Discharging ──► rm -f hold; do not touch fb0; sleep 60; continue   (sleep loop owns the tablet)
-└─ Charging / Full
-   ├─ touch hold (every 30 s)                 ► sleep loop never suspends
-   ├─ busy fresh (< 5 min)?                   ► skip this tick (a push is drawing)
-   ├─ clock.json mtime changed since last draw ► redraw now
-   ├─ minute boundary reached?                ► blit HH:MM from atlas into rect;
-   │                                            MXCFB_SEND_UPDATE {A2, PARTIAL, rect}
-   └─ 15 min since last clean?                ► same rect with GC16 (clears ghosting)
+├─ Charging / Full / Not charging
+│  ├─ touch hold (every 30 s)                    ► sleep loop never suspends
+│  ├─ minute boundary reached?                   ► blit HH:MM from atlas into rect;
+│  │                                               MXCFB_SEND_UPDATE {A2, PARTIAL, rect}
+│  └─ 15 min since last clean?                   ► same rect with GC16 (clears ghosting)
+├─ Discharging + clock.tick_on_battery (default true, user ruling 2026-12-09)
+│  └─ same as above: ticks and holds (~13 %/h; the tablet no longer sleeps)
+└─ Discharging + tick_on_battery off, or status unreadable
+   └─ rm -f hold; do not touch fb0; sleep 60      (sleep loop owns the tablet)
 ```
 
 Local time = tablet clock + `offset` (host UTC offset in seconds; HKT = 28800, no DST).
@@ -76,15 +81,19 @@ daemon that stops touching it — or a host that crashed mid-maintenance — can
 tablet awake forever. Otherwise arm the
 RTC (`/sys/class/rtc/rtc0/wakealarm`) for the next window and `echo mem > /sys/power/state`.
 A power-button wake keeps it awake 300 s. Wi-Fi is off in suspend; the framebuffer is kept.
+With `clock.tick_on_battery` on, the daemon also touches `hold` while on battery, so the
+tablet stays awake and the clock keeps ticking; the sleep loop only governs when the policy
+is off or no daemon is running (e.g. right after a reboot).
 
 ## 5. Mode switch
 
 ```
-           USB plugged                           USB unplugged
-status: Discharging ───────────────► Charging/Full ───────────────► Discharging
-daemon: idle, no hold               touching hold, ticking          rm hold, idle
-tablet: sleeps between windows      never sleeps                    sleeps after next window
-screen: snapshot time (host)        live HH:MM (daemon)             last page + last ticked time
+           USB plugged                     USB unplugged, tick_on_battery on (default)
+                                              USB unplugged, tick_on_battery off
+status: Discharging ───────► Charging/Full ───────► Discharging ───────► Discharging
+daemon: idle, no hold      touching hold, ticking  touching hold, ticking  rm hold, idle
+tablet: sleeps between win. never sleeps           never sleeps             sleeps after next win.
+screen: snapshot (host)    live HH:MM (daemon)     live HH:MM (daemon)      last page + last tick
 ```
 
 ## 6. Recovery paths

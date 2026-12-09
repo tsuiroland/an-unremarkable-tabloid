@@ -337,6 +337,52 @@ func TestBinaryThreshold(t *testing.T) {
 	}
 }
 
+func TestTickPolicy(t *testing.T) {
+	// On mains the clock ticks and the tablet stays awake (hold). On battery the
+	// user's ruling: tick too (hold), unless the policy says idle (no hold, the
+	// sleep loop owns the tablet). An unreadable power file is treated as idle.
+	cases := []struct {
+		state string
+		tick  bool
+		idle  bool
+		hold  bool
+	}{
+		{"Charging", false, false, true},
+		{"Charging", true, false, true},
+		{"Full", false, false, true},
+		{"Not charging", false, false, true},
+		{"Discharging", true, false, true},
+		{"Discharging", false, true, false},
+		{"", true, true, false},
+		{"Whatever", true, true, false},
+	}
+	for _, c := range cases {
+		idle, hold := tickPolicy(c.state, c.tick)
+		if idle != c.idle || hold != c.hold {
+			t.Errorf("tickPolicy(%q, tickOnBattery=%v) = (%v, %v), want (%v, %v)",
+				c.state, c.tick, idle, hold, c.idle, c.hold)
+		}
+	}
+}
+
+func TestParseClockJSONCarriesTickOnBattery(t *testing.T) {
+	c, err := parseClockJSON([]byte(`{"x":1,"y":2,"w":6,"h":20,"size":6,"cw":4,"ch":6,"waveform":"A2","tick_on_battery":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.TickOnBattery {
+		t.Error("tick_on_battery not parsed")
+	}
+	// An old clock.json without the key keeps the old (mains-only) behaviour.
+	c, err = parseClockJSON([]byte(`{"x":1,"y":2,"w":6,"h":20,"size":6,"cw":4,"ch":6,"waveform":"A2"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.TickOnBattery {
+		t.Error("a missing tick_on_battery must default to false")
+	}
+}
+
 func TestReloadRetriesAfterABadClockJSON(t *testing.T) {
 	dir := t.TempDir()
 	// A tiny valid atlas: 11 cells of 4x6 white pixels.

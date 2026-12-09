@@ -273,7 +273,7 @@
   </main>
 
   <footer>
-    <span>Updated {{ updated }}{% if battery %} · {{ 'USB power, clock ticking' if battery.charging else 'battery, deep sleep' }}{% endif %}{% for p in problems %} · <span class="warn">{{ p }}</span>{% endfor %}</span>
+    <span>Updated {{ updated }}{% if battery %} · {{ 'USB power, clock ticking' if battery.charging else ('battery, clock ticking' if cfg.clock.tick_on_battery else 'battery, deep sleep') }}{% endif %}{% for p in problems %} · <span class="warn">{{ p }}</span>{% endfor %}</span>
     <span>{% if battery %}Tablet {{ battery.level }} % · {% endif %}reMarkable 1</span>
   </footer>
 </div>

@@ -30,6 +30,7 @@ is tabloid as cloned. Types are Python-ish on the host side, C structs on the de
 | `tablet.user` | str | `root` | |
 | `tablet.key` | str | ours: `~/.ssh/id_ed25519` (code default `~/.ssh/remarkable_dashboard`) | Host private key whose public half is enrolled on the tablet |
 | `tablet.awake_seconds` | int | `180` | Length of the wake window on battery; pushes must land inside it |
+| `clock.tick_on_battery` | bool | `true` (user ruling 2026-12-09) | Keep ticking the clock on battery (~13 %/h, ~7 h from full); `false` = deep sleep on battery, snapshot time only |
 | `tablet.remote_dir` | str | `/home/root/tabloid` | Only directory touched on the tablet |
 | `tablet.sleep` | bool | `true` | Run the sleep loop (battery mode) |
 | `battery.low` | int | `10` | Percent that triggers the "charge me" screen |
@@ -95,11 +96,13 @@ Windowing rule (ours): keep items with `published ≥ now − max_age_hours`, ne
 | File | Direction | Format | Written by | Read by |
 |---|---|---|---|---|
 | `dashboard.png` | host → tablet | PNG, 1404×1872, 16 grey levels | device.py on push | `tabloid-show` |
-| `clock.json` | host → tablet | JSON `{"x": int, "y": int, "w": int, "h": int, "size": int, "cw": int, "ch": int, "waveform": str}` — the box of the five glyph cells on the panel, measured from `#clock` each render and trimmed to the digits' ink band plus 3 px (default layout: `103, 85, 119 × 525`), so a tick never repaints the header rule; `size` = font px (150); `cw` = one cell = 1ch of Fraunces 700 at `size` px (105); `ch` = the trimmed band height (119); `waveform` from `[clock]` (default `A2`, chosen by the Task 11 spike). Alignment contract: `#clock` draws each character centred in a 1ch cell with the five cells starting 38 px into its 600 px box (no tabular-nums, `letter-spacing: 0`), the atlas uses the same cells, and the daemon stacks the cells bottom-up centred in the rect — page clock and tick coincide pixel for pixel (`test_page_clock_equals_daemon_blit`) | render.py (ours) → device.py | `tabloid-clock` (ours) |
+| `clock.json` | host → tablet | JSON `{"x": int, "y": int, "w": int, "h": int, "size": int, "cw": int, "ch": int, "waveform": str}` — the box of the five glyph cells on the panel, measured from `#clock` each render and trimmed to the digits' ink band plus 3 px (default layout: `103, 85, 119 × 525`), so a tick never repaints the header rule; `size` = font px (150); `cw` = one cell = 1ch of Fraunces 700 at `size` px (105); `ch` = the trimmed band height (119); `waveform` from `[clock]` (default `A2`, chosen by the Task 11 spike); `tick_on_battery`
+(bool, default true — user ruling 2026-12-09: the daemon ticks on battery too, ~13 %/h;
+false = deep sleep on battery and the page shows only the host snapshot). Alignment contract: `#clock` draws each character centred in a 1ch cell with the five cells starting 38 px into its 600 px box (no tabular-nums, `letter-spacing: 0`), the atlas uses the same cells, and the daemon stacks the cells bottom-up centred in the rect — page clock and tick coincide pixel for pixel (`test_page_clock_equals_daemon_blit`) | render.py (ours) → device.py | `tabloid-clock` (ours) |
 | `clock-glyphs.png` | host → tablet, when its sha256 changes | PNG, 8-bit grey, 11 cells in order `0 1 2 3 4 5 6 7 8 9 :`, each cell `cw × ch`, background 255, glyph 0 | render.py (ours) | `tabloid-clock` (ours) |
 | `offset` | host → tablet | ASCII int, UTC offset seconds (HKT `28800`) | device.py each push | sleep-loop.sh, tabloid-clock |
 | `busy` | host → tablet | empty file; mtime = push start; ignored once 5 min old | device.py | sleep-loop.sh, tabloid-clock |
-| `hold` | tablet | empty file; presence = stay awake | tabloid-clock (USB) or a human | sleep-loop.sh |
+| `hold` | tablet | empty file; presence = stay awake | tabloid-clock (mains, or battery while `tick_on_battery`) or a human | sleep-loop.sh |
 | `tabloid-show` | host → tablet | static armv7 ELF, built from `device/main.go` (ours, from source) | device.py (`tablet setup`) | systemd transient (one-shot per push) |
 | `tabloid-clock` | host → tablet | static armv7 ELF, built from `device/clock/main.go` (ours) | device.py (ours) | transient unit `tabloid-clock` |
 | `sleep-loop.sh` | host → tablet | POSIX sh | device.py | transient sleep unit |
@@ -124,7 +127,7 @@ Windowing rule (ours): keep items with `published ≥ now − max_age_hours`, ne
 |---|---|---|
 | `tabloid-refresh.timer` / `.service` | host, `~/.config/systemd/user/` (ours) | `OnCalendar=*-*-* *:00/30:00` → `uv run tabloid push` |
 | `tabloid-sleep` transient unit (`SLEEP_UNIT` in device.py) | tablet, `systemd-run` | Deep sleep between windows |
-| `tabloid-clock` transient unit | tablet, `systemd-run` (ours) | Minute ticks on USB power |
+| `tabloid-clock` transient unit | tablet, `systemd-run` (ours) | Minute ticks (mains, and battery while `tick_on_battery`) |
 | `tabloid preview --demo` | host | Render without touching the tablet |
 | `tabloid push` | host | Render + show now |
 | `tabloid tablet setup` / `restore` / `backup` | host | Install / undo / back up notebooks |

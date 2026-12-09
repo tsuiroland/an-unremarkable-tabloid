@@ -114,13 +114,20 @@ def test_every_screen_same_layout(tmp_path):
 # --- template-level tests (render.html with a crafted ctx; no browser) -------
 
 def test_footer_power_label():
-    # charging -> "USB power, clock ticking"; on battery -> "battery, deep sleep";
-    # no battery reading -> no power phrase at all.
+    # charging -> "USB power, clock ticking"; on battery the footer follows the
+    # clock policy: tick_on_battery -> "battery, clock ticking", off ->
+    # "battery, deep sleep"; no battery reading -> no power phrase at all.
     page, _, _ = render.html(make_ctx(battery={"level": 82, "charging": True}))
     assert "USB power, clock ticking" in page
     assert "battery, deep sleep" not in page
 
-    page, _, _ = render.html(make_ctx(battery={"level": 82, "charging": False}))
+    cfg_on = config.merge(config.DEFAULTS, {"clock": {"tick_on_battery": True}})
+    page, _, _ = render.html(make_ctx(cfg=cfg_on, battery={"level": 82, "charging": False}))
+    assert "battery, clock ticking" in page
+    assert "battery, deep sleep" not in page
+
+    cfg_off = config.merge(config.DEFAULTS, {"clock": {"tick_on_battery": False}})
+    page, _, _ = render.html(make_ctx(cfg=cfg_off, battery={"level": 82, "charging": False}))
     assert "battery, deep sleep" in page
     assert "USB power" not in page
 

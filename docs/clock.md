@@ -39,6 +39,15 @@ frame with few pixel transitions. No ioctl error occurred in any mode.
 
 Fallback order on device (design §8): A2 → DU → regional GC16 → snapshot clock.
 
+## Battery policy (user ruling 2026-12-09)
+
+`clock.tick_on_battery = true` (default): the daemon ticks on battery too and touches `hold`
+every 30 s, so the tablet no longer sleeps while the policy is on — about 13 %/h awake, i.e.
+roughly 7 h from full. With `false`, the old behaviour returns: on battery the daemon drops
+`hold` and idles, the sleep loop suspends the tablet between the :00/:30 windows and the page
+shows the host-rendered snapshot time. An unreadable power sensor is treated as idle with no
+hold, so a broken sensor can never keep the tablet awake forever.
+
 ## Not measured — needs eyes on the panel
 
 Flash and residual ghosting cannot be read back from an e-ink panel. The spike leaves

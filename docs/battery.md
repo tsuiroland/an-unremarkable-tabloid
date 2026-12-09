@@ -6,7 +6,12 @@ table has empty rows to fill in.
 
 The USB-power case costs nothing: while the tablet is plugged in it is charging, so the
 per-minute clock daemon (A2 partial ticks, ~240 ms each, plus a regional GC16 clean every
-15 minutes) runs on mains power. The numbers below are only for battery operation.
+15 minutes) runs on mains power.
+
+**Policy (user ruling 2026-12-09): `clock.tick_on_battery = true` by default.** On battery
+the daemon therefore keeps ticking and holds the tablet awake: A7a below is the *default*
+battery mode (~13 %/h awake, about 7 h from full), and A7b (deep sleep) only applies with
+`tick_on_battery = false`, or right after a reboot before the daemon is started again.
 
 ## A7a — USB-awake drain (tablet unplugged, kept awake, clock ticking)
 

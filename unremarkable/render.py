@@ -237,6 +237,7 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
         cx, cy, pw, ph = to_panel_rect(cells, rotate, w, h)
         (out_dir / "clock.json").write_text(
             json.dumps({"x": cx, "y": cy, "w": pw, "h": ph, "size": size,
-                        "cw": cw, "ch": ch, "waveform": cfg["clock"]["waveform"]},
+                        "cw": cw, "ch": ch, "waveform": cfg["clock"]["waveform"],
+                        "tick_on_battery": bool(cfg["clock"].get("tick_on_battery", False))},
                        indent=2) + "\n", "utf-8")
     return panel, preview

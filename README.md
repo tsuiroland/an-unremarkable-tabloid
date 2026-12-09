@@ -21,9 +21,10 @@ for one deployment: "The Tsui Times", Hong Kong. It shows:
 - **Weather** for Hong Kong (Open-Meteo): now, feels-like, AQI, hourly strip, 5-day cards
 - **Month-view calendar** (any iCal link, including public holidays): event dots per day,
   today's events below the grid, tomorrow's line on the night screen
-- **A per-minute clock** on USB power: a Go daemon (`tabloid-clock`) blits HH:MM into the
-  clock rect with A2 partial updates (~240 ms, no full-page flash); a regional GC16 clean
-  every 15 minutes clears ghosting. On battery the clock is the host-rendered snapshot time
+- **A per-minute clock**: a Go daemon (`tabloid-clock`) blits HH:MM into the clock rect with
+  A2 partial updates (~240 ms, no full-page flash); a regional GC16 clean every 15 minutes
+  clears ghosting. On battery it keeps ticking while `clock.tick_on_battery` is true (the
+  default; ~13 %/h awake) — set it false for deep sleep and a 30-minute snapshot instead
 - **Headlines** from CNN, RTHK 即時新聞 and Now 新聞 — 10 per feed, past 3 hours only
 - **A daily comic** ("Daily laugh") that changes at 08:30
 

@@ -35,6 +35,15 @@ if the 15-minute GC16 clean is not enough.
 | Hardened binaries (commit 20c8713) deployed 03:45 | ok | sha256 on the tablet == `docs/build.md` (clock `0e2b66e0…`, show `b6af5b1d…`); daemon restarted: `tick 03:46 (A2, 241 ms)` |
 | Final binaries (commit df25e79) deployed 04:35 | ok | sha256 on the tablet == `docs/build.md` (clock `811f58b0…`, show `4f9d5010…`); pushed from the main checkout: `tick 04:35 (A2, 226 ms)`; the push armed the tablet-side watchdog, which exited at 04:38:06 without touching xochitl (our units were active) |
 
+## Battery policy change (2026-12-09, user request, after A5 was run)
+
+`clock.tick_on_battery = true` is now the default: the clock keeps ticking on battery and the
+tablet stays awake while the daemon runs (~13 %/h). A7b (deep-sleep drain) and the
+"tablet sleeps between windows" half of A5 therefore describe the `tick_on_battery = false`
+mode, or the state right after a reboot. Verified on the tablet with a fake power file:
+`tabloid-clock -dir /tmp/tb -power /tmp/tb/pstatus -once` with `Discharging` ticks; with
+`tick_on_battery: false` it stays idle and drops `hold`.
+
 ## A5 — for the user to check (two minutes, tablet in hand)
 
 1. Unplug the USB cable. Within 60 s the daemon must stop ticking and drop its hold:

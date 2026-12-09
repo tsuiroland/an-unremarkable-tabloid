@@ -19,7 +19,7 @@ DEFAULTS: dict[str, Any] = {
     ]},
     "comic": {"enabled": True, "change_at": "08:30",
               "sources": ["warandpeas", "pdl", "theycantalk", "xkcd"], "max_age_hours": 24},
-    "clock": {"waveform": "A2", "clean_minutes": 15},
+    "clock": {"waveform": "A2", "clean_minutes": 15, "tick_on_battery": True},
     "location": {"name": "", "latitude": None, "longitude": None, "timezone": "auto"},
     "units": {"temperature": "fahrenheit", "aqi": "us"},
     "air_quality": {"enabled": True},

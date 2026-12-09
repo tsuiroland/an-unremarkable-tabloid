@@ -46,3 +46,8 @@ enabled = false  # replaced by [comic]
 
 [glance]
 enabled = false
+
+[clock]
+waveform = "A2"         # measured on this tablet: A2 ~240 ms per tick; DU is the fallback
+clean_minutes = 15      # regional GC16 clean interval (clears ghosting)
+tick_on_battery = true  # keep ticking on battery (~13 %/h, ~7 h); false = deep sleep on battery

@@ -32,14 +32,15 @@ import (
 const defaultPowerPath = "/sys/class/power_supply/bq27441-0/status"
 
 type clockCfg struct {
-	X        int    `json:"x"`
-	Y        int    `json:"y"`
-	W        int    `json:"w"`
-	H        int    `json:"h"`
-	Size     int    `json:"size"` // font px; informational — the atlas already encodes it
-	CW       int    `json:"cw"`
-	CH       int    `json:"ch"`
-	Waveform string `json:"waveform"`
+	X             int    `json:"x"`
+	Y             int    `json:"y"`
+	W             int    `json:"w"`
+	H             int    `json:"h"`
+	Size          int    `json:"size"` // font px; informational — the atlas already encodes it
+	CW            int    `json:"cw"`
+	CH            int    `json:"ch"`
+	Waveform      string `json:"waveform"`
+	TickOnBattery bool   `json:"tick_on_battery"` // user's ruling 2026-12-09: tick on battery too (~13 %/h)
 }
 
 // rect is the clock box in panel coordinates.
@@ -125,6 +126,28 @@ func digitsLayout(s string) []int {
 }
 
 func powerState(s string) string { return strings.TrimSpace(s) }
+
+// tickPolicy decides, for a power-state string and the tick_on_battery policy,
+// whether this iteration draws (idle == false) and whether the tablet is kept
+// awake (hold == true). Mains always ticks and holds. On battery the user's
+// ruling ticks too — at the cost of ~13 %/h — unless the policy says otherwise,
+// in which case the sleep loop owns the tablet. An unreadable power file is
+// treated as idle with no hold, so a broken sensor can never keep the tablet
+// awake forever.
+func tickPolicy(state string, tickOnBattery bool) (idle, hold bool) {
+	switch state {
+	case "Charging", "Full", "Not charging": // mains: tick and stay awake
+		return false, true
+	case "Discharging":
+		if tickOnBattery {
+			return false, true
+		}
+		return true, false
+	}
+	// Unknown or unreadable: idle with no hold — a broken sensor must never
+	// keep the tablet awake forever.
+	return true, false
+}
 
 // touchDue: the hold file is re-touched every 30 s while on USB power.
 func touchDue(last, now time.Time) bool { return now.Sub(last) >= 30*time.Second }
@@ -392,30 +415,34 @@ func (d *daemon) draw(local time.Time) (time.Duration, error) {
 
 // tick runs one loop iteration and returns how long to sleep afterwards.
 func (d *daemon) tick(now time.Time) time.Duration {
-	state, err := readPower(d.powerPath)
-	if err != nil {
-		log.Printf("power state unreadable, treating as battery: %v", err)
-	}
-	if state != "Charging" && state != "Full" {
-		// On battery the sleep loop owns the tablet: drop our hold and stay
-		// off the framebuffer.
-		if err := os.Remove(d.path("hold")); err == nil {
-			log.Printf("on battery (%q): hold removed, idle", state)
-		}
-		return time.Minute
-	}
-	if touchDue(d.touched, now) {
-		if err := os.WriteFile(d.path("hold"), nil, 0o644); err != nil {
-			log.Printf("touch hold: %v", err)
-		}
-		d.touched = now
-	}
-	if age, ok := fileAge(d.path("busy")); ok && shouldSkip(age) {
-		return d.poll
-	}
+	// First: the policy and the geometry both come from clock.json.
 	d.reload()
 	if d.cfg == (clockCfg{}) {
+		// No usable clock: do not keep the tablet awake for nothing.
+		_ = os.Remove(d.path("hold"))
 		return d.poll
+	}
+	if age, ok := fileAge(d.path("busy")); ok && shouldSkip(age) {
+		return d.poll // a push is drawing
+	}
+	state, err := readPower(d.powerPath)
+	if err != nil {
+		log.Printf("power state unreadable, treating as idle: %v", err)
+	}
+	idle, hold := tickPolicy(state, d.cfg.TickOnBattery)
+	if hold {
+		if touchDue(d.touched, now) {
+			if err := os.WriteFile(d.path("hold"), nil, 0o644); err != nil {
+				log.Printf("touch hold: %v", err)
+			}
+			d.touched = now
+		}
+	} else if idle {
+		// On battery with the policy off, the sleep loop owns the tablet.
+		if err := os.Remove(d.path("hold")); err == nil {
+			log.Printf("on battery (%q), tick_on_battery off: hold removed, idle", state)
+		}
+		return time.Minute
 	}
 	local := localNow(d.offset, now)
 	minute := local.Truncate(time.Minute)
