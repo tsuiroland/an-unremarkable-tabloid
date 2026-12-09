@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULTS: dict[str, Any] = {
-    "dashboard": {"title": "The Morning Edition", "name": "", "orientation": "landscape", "rotate": 90},
+    "dashboard": {"title": "Daily Quotes", "name": "", "orientation": "landscape", "rotate": 90},
     "screens": {"morning": "05:00-09:30", "night": "21:30-05:00", "greet": True},
     "battery": {"show": True, "low": 10},
     "glance": {"enabled": True, "workday": "09:30-19:00"},
@@ -27,7 +27,8 @@ DEFAULTS: dict[str, Any] = {
     "ticktick": {"enabled": False, "lists": [], "only_due": False, "days_ahead": 2, "max_items": 7},
     "sports": [],
     "notes": {"file": "notes.md", "title": "Notes"},
-    "quotes": {"enabled": True, "file": "quotes.txt"},
+    "quotes": {"enabled": True, "api": "https://zenquotes.io/api/random",
+               "name": "zenquotes.io", "file": "quotes.txt"},
     "schedule": {"minutes": 30},
     "tablet": {"host": "10.11.99.1", "user": "root", "remote_dir": "/home/root/tabloid",
                "sleep": True, "awake_seconds": 180, "power_button_sleep": True},

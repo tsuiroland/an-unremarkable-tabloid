@@ -170,7 +170,7 @@ def test_cmd_push_passes_extra(tmp_path, monkeypatch):
     (tmp_path / "config.toml").write_text(
         '[location]\nlatitude = 22.3\nlongitude = 114.2\ntimezone = "Asia/Hong_Kong"\n', "utf-8")
 
-    def fake_build(base, battery=None, at=None):
+    def fake_build(base, battery=None, at=None, wifi=None):
         out = base / "out"
         out.mkdir(exist_ok=True)
         panel = out / "dashboard.png"
@@ -275,7 +275,7 @@ def test_push_survives_clock_start_failure(tmp_path, monkeypatch, capsys):
     (tmp_path / "config.toml").write_text(
         '[location]\nlatitude = 22.3\nlongitude = 114.2\ntimezone = "Asia/Hong_Kong"\n', "utf-8")
 
-    def fake_build(base, battery=None, at=None):
+    def fake_build(base, battery=None, at=None, wifi=None):
         out = base / "out"
         out.mkdir(exist_ok=True)
         panel = out / "dashboard.png"
@@ -303,7 +303,7 @@ def test_cmd_push_single_file_extra(tmp_path, monkeypatch):
     (tmp_path / "config.toml").write_text(
         '[location]\nlatitude = 22.3\nlongitude = 114.2\ntimezone = "Asia/Hong_Kong"\n', "utf-8")
 
-    def fake_build(base, battery=None, at=None):
+    def fake_build(base, battery=None, at=None, wifi=None):
         out = base / "out"
         out.mkdir(exist_ok=True)
         panel = out / "dashboard.png"

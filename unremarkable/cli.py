@@ -28,9 +28,10 @@ def open_file(p: Path) -> None:
         subprocess.run(["xdg-open", str(p)])
 
 
-def build(base: Path, battery: dict | None = None, at: dt.time | None = None) -> tuple[Path, Path]:
+def build(base: Path, battery: dict | None = None, at: dt.time | None = None,
+            wifi: dict | None = None) -> tuple[Path, Path]:
     cfg = config.load(base / "config.toml")
-    ctx = data.collect(cfg, base, battery=battery, at=at)
+    ctx = data.collect(cfg, base, battery=battery, at=at, wifi=wifi)
     for p in ctx["problems"]:
         log(f"warning: {p}")
     return render.render(ctx, base / "out")
@@ -100,6 +101,10 @@ def cmd_push(a: argparse.Namespace, quiet_offline: bool = False) -> None:
     try:
         t.busy(True)  # keep it awake while we render and upload
         battery = t.battery()  # read first, so a low battery gets the charge-me screen
+        try:
+            wifi = t.wifi()     # link state for the footer, not fatal if it fails
+        except Exception:  # noqa: BLE001
+            wifi = None
         if battery:
             (a.dir / "out").mkdir(exist_ok=True)
             (a.dir / "out" / "battery.json").write_text(json.dumps(battery))
@@ -110,7 +115,7 @@ def cmd_push(a: argparse.Namespace, quiet_offline: bool = False) -> None:
         else:
             if getattr(a, "battery_pct", None) is not None:
                 battery = {"level": a.battery_pct, "charging": False}
-            panel, _ = build(a.dir, battery=battery, at=getattr(a, "at", None))
+            panel, _ = build(a.dir, battery=battery, at=getattr(a, "at", None), wifi=wifi)
         out = a.dir / "out"
         extra: dict[str, bytes] = {}
         # Atlases first, clock.json last: a daemon reload mid-push must never

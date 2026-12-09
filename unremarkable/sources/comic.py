@@ -103,7 +103,7 @@ def pick(cfg: dict, now: dt.datetime, last_url: str | None,
     return {"source": source, **its[idx]}
 
 
-def prepare(data: bytes, box: tuple[int, int] = (557, 300), out: Path = Path("out/comic.png")) -> Path:
+def prepare(data: bytes, box: tuple[int, int] = (557, 380), out: Path = Path("out/comic.png")) -> Path:
     """Bytes -> PNG fitted inside `box`: first frame, 16 greys, contain, centred on white."""
     if len(data) > MAX_BYTES:
         raise ValueError(f"comic image is {len(data)} bytes, over the {MAX_BYTES} byte cap")

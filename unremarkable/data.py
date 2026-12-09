@@ -350,9 +350,9 @@ def at_time(now: dt.datetime, at: dt.time | None) -> dt.datetime:
 
 
 def collect(cfg: dict[str, Any], base: Path, battery: dict[str, Any] | None = None,
-            at: dt.time | None = None) -> dict[str, Any]:
-    """Gather everything for one render. `battery` comes from the tablet; `at`
-    pretends it's that time of day (for previewing the timed screens)."""
+            at: dt.time | None = None, wifi: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Gather everything for one render. `battery` and `wifi` come from the tablet;
+    `at` pretends it's that time of day (for previewing the timed screens)."""
     from unremarkable import screens
     from unremarkable.device import load_env
     from unremarkable.sources import comic, extras
@@ -461,6 +461,7 @@ def collect(cfg: dict[str, Any], base: Path, battery: dict[str, Any] | None = No
     n = cfg.get("notes", {})
     ctx["notes_title"] = n.get("title", "Notes")
     ctx["notes"] = notes(base / n.get("file", "notes.md"))
-    q = cfg.get("quotes", {})
-    ctx["quote"] = quote(base / q.get("file", "quotes.txt"), now.date()) if q.get("enabled", True) else None
+    from unremarkable.sources import quotes as quotes_src
+    ctx["quote"] = quotes_src.get(cfg, base, now.date())
+    ctx["wifi"] = wifi
     return ctx

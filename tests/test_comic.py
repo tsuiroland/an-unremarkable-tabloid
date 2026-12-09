@@ -102,14 +102,14 @@ def test_prepare_gif_first_frame_and_levels(tmp_path):
     Image.new("RGB", (40, 30), "black").save(
         buf, format="GIF", save_all=True,
         append_images=[Image.new("RGB", (40, 30), "white")], duration=100, loop=0)
-    out = comic.prepare(buf.getvalue(), box=(557, 300), out=tmp_path / "comic.png")
+    out = comic.prepare(buf.getvalue(), box=(557, 380), out=tmp_path / "comic.png")
     img = Image.open(out)
-    assert img.size <= (557, 300)
+    assert img.size <= (557, 380)
     levels = {v for _, v in img.getcolors(maxcolors=1 << 16)}
     assert levels <= {k * 17 for k in range(16)}
     assert img.n_frames == 1
     # Frame 1 is black, frame 2 white: the centred content must be black.
-    assert img.convert("L").getpixel((278, 150)) == 0
+    assert img.convert("L").getpixel((278, 190)) == 0
 
 
 def test_prepare_rejects_garbage_and_oversize(tmp_path):
@@ -120,13 +120,14 @@ def test_prepare_rejects_garbage_and_oversize(tmp_path):
 
 
 def test_prepare_preserves_aspect(tmp_path):
-    """1000x100 contain-fit -> width 557, height 56 +/- 1, canvas exactly 557x300."""
+    """1000x100 contain-fit -> width 557, height 56 +/- 1, canvas exactly 557x380."""
     data = _png_bytes(size=(1000, 100), color=(100, 100, 100))
-    out = comic.prepare(data, box=(557, 300), out=tmp_path / "comic.png")
+    out = comic.prepare(data, box=(557, 380), out=tmp_path / "comic.png")
     img = Image.open(out).convert("L")
-    assert img.size == (557, 300)
+    assert img.size == (557, 380)
     # Content grey (snapped to 102) on a white (255) canvas: find its bounding box.
     bbox = img.point(lambda v: 255 if v != 255 else 0).getbbox()
+    assert abs((bbox[1] + bbox[3]) / 2 - 190) <= 1, f"content not centred: {bbox}"
     w, h = bbox[2] - bbox[0], bbox[3] - bbox[1]
     assert w == 557
     assert abs(h - 56) <= 1

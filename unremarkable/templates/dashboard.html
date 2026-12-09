@@ -62,8 +62,13 @@
   /* header: 180 px — title left, date + clock right */
   header { display: flex; justify-content: space-between; align-items: flex-start;
            height: 180px; border-bottom: 5px solid var(--rule); }
+  .titlewrap { flex: 1; min-width: 0; }
   .title { font-family: "Fraunces"; font-style: italic; font-weight: 420; font-size: 84px;
-           line-height: 1; margin-top: 60px; letter-spacing: -1px; }
+           line-height: 1; margin-top: 34px; letter-spacing: -1px; }
+  /* the Daily Quotes line under the masthead */
+  .quote-line { margin-top: 12px; font-size: 27px; font-style: italic; color: var(--soft);
+                white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .quote-line .attr { font-style: normal; color: var(--faint); font-size: 21px; font-weight: 500; }
   .title .sad { display: inline-block; vertical-align: -6px; margin-left: 18px; }
   .right { text-align: right; }
   .date { font-size: 24px; letter-spacing: 4px; text-transform: uppercase; font-weight: 600; margin-bottom: 4px; }
@@ -111,7 +116,7 @@
 
   /* daily comic, pinned to the bottom of the weather column */
   .comic { margin-top: auto; }
-  .comic .box { height: 300px; border: 1.5px solid var(--ink); border-radius: 10px;
+  .comic .box { height: 380px; border: 1.5px solid var(--ink); border-radius: 10px;
                 display: flex; align-items: center; justify-content: center; flex-direction: column;
                 color: var(--soft); gap: 12px; overflow: hidden; }
   .comic .box img { max-width: 100%; max-height: 100%; object-fit: contain; }
@@ -181,7 +186,10 @@
 <body class="{{ orientation }} screen-{{ screen }}">
 <div class="page">
   <header>
-    <div class="title">{{ masthead }}{% if sad %}{{ sadface(92) }}{% endif %}</div>
+    <div class="titlewrap">
+      <div class="title">{{ masthead }}{% if sad %}{{ sadface(92) }}{% endif %}</div>
+      {% if quote %}<div class="quote-line">“{{ quote.text }}” <span class="attr">— {{ quote.author }}{% if quote.source %} · {{ quote.source }}{% endif %}</span></div>{% endif %}
+    </div>
     <div class="right">
       <div class="date">{{ now.strftime('%A') }} · <b>{{ now.strftime('%B') }} {{ now.day }}</b></div>
       <div id="clock">{% for c in now.strftime('%H:%M') %}<span>{{ c }}</span>{% endfor %}</div>
@@ -281,7 +289,7 @@
 
   <footer>
     <span>Updated {{ updated }}{% if battery %} · <span id="power-phrase">{{ 'USB power, clock ticking' if battery.charging else ('battery, clock ticking' if cfg.clock.tick_on_battery else 'battery, deep sleep') }}</span><span id="status"></span>{% endif %}{% for p in problems %} · <span class="warn">{{ p }}</span>{% endfor %}</span>
-    <span>{% if battery %}Tablet {{ battery.level }} % · {% endif %}reMarkable 1</span>
+    <span>{% if battery %}Tablet {{ battery.level }} %{% endif %}{% if wifi %} · Wi-Fi {% if wifi.state == 'up' %}OK{% if wifi.rssi is not none %} ({{ wifi.rssi }} dBm){% endif %}{% else %}down{% endif %}{% endif %}{% if battery or wifi %} · {% endif %}reMarkable 1</span>
   </footer>
 </div>
 <script>

@@ -213,6 +213,29 @@ class Tablet:
         out = self.run(script, check=False)
         return dict(ln.split("=", 1) for ln in out.splitlines() if "=" in ln)
 
+    def wifi(self) -> dict | None:
+        """Tablet Wi-Fi link: {"state": operstate, "rssi": dBm or None}, None if unreadable."""
+        script = ("echo o=$(cat /sys/class/net/wlan0/operstate 2>/dev/null); "
+                  "echo r=$(awk '/wlan0/{print}' /proc/net/wireless 2>/dev/null "
+                  "| grep -o '-[0-9]* dBm' | head -n 1 | grep -o '-[0-9]*')")
+        try:
+            out = self.run(script, check=False)
+        except Exception:  # noqa: BLE001 - link state is a nicety, never fatal
+            return None
+        state, rssi = "", None
+        import re as _re
+        for line in out.splitlines():
+            line = line.strip()
+            if line.startswith("o="):
+                state = line[2:].strip()
+            elif line.startswith("r="):
+                m = _re.match(r"r=(-?[0-9]+)$", line)
+                if m:
+                    rssi = int(m.group(1))
+        if not state and rssi is None:
+            return None
+        return {"state": state, "rssi": rssi}
+
     def battery(self) -> dict[str, Any] | None:
         """{'level': 0-100, 'charging': bool}, read from the fuel gauge in /sys (read-only)."""
         out = self.run("for d in /sys/class/power_supply/*; do [ -f $d/capacity ] && "

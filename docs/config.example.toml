@@ -2,7 +2,7 @@
 # placeholders (the iCal secret address below is a secret: never commit it).
 
 [dashboard]
-title = "The Tsui Times"
+title = "Daily Quotes"
 
 [location]
 name = "Hong Kong"
@@ -52,3 +52,9 @@ enabled = false
 waveform = "A2"         # measured on this tablet: A2 ~240 ms per tick; DU is the fallback
 clean_minutes = 15      # regional GC16 clean interval (clears ghosting)
 tick_on_battery = true  # keep ticking on battery (~13 %/h, ~7 h); false = deep sleep on battery
+
+[quotes]
+enabled = true
+api = "https://zenquotes.io/api/random"
+name = "zenquotes.io"
+file = "quotes.txt"  # offline fallback if the network and cache both fail
