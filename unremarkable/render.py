@@ -238,6 +238,7 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
         (out_dir / "clock.json").write_text(
             json.dumps({"x": cx, "y": cy, "w": pw, "h": ph, "size": size,
                         "cw": cw, "ch": ch, "waveform": cfg["clock"]["waveform"],
-                        "tick_on_battery": bool(cfg["clock"].get("tick_on_battery", False))},
+                        "tick_on_battery": bool(cfg["clock"].get("tick_on_battery", False)),
+                        "power_button_sleep": bool(cfg["tablet"].get("power_button_sleep", False))},
                        indent=2) + "\n", "utf-8")
     return panel, preview

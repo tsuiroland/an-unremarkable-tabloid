@@ -119,3 +119,17 @@ Resume instruction for the fresh implementer: keep the WIP; observe RED by
 KeyError), `git stash pop`, `uv run pytest -q` (PASS), then Steps 5–6 as written.
 
 Task 1: Ruling: accept pytest 9.2.0 for the Expected line "pytest 8." — the plan's binding text is `dev = ["pytest>=8"]`, which resolves to 9.2.0 today, and every planned test uses only stable pytest APIs (asserts, monkeypatch, tmp_path) — cost if wrong: a pytest-9 incompatibility in a test, visible as a failing test, fixable by pinning `<9`.
+
+2026-12-09 10:35 HKT — user follow-up after the A5 test: in dashboard mode the power button
+did nothing and the stock UI could not be reached without SSH. Cause: xochitl (stopped while the
+page is up) is the stock power-button handler and UI; the sleep loop never suspends while held.
+Ruling (user's request): the button works again. Implemented in the clock daemon (`powerkey.go`):
+the daemon reads `gpio-keys` (event1) itself and on a short press suspends the tablet a second
+later, removes `hold` and stops its own unit — the tablet then behaves like stock on battery
+(sleeps between windows), wakes on the next button press, and the next push restores the
+dashboard and the daemon. Gated by `tablet.power_button_sleep` (default true) carried in
+clock.json; a missing/unreadable button device leaves the button inert. Tests: decodeEvent,
+shouldSleep, powerKeyDevice (fake /proc listing), reload flag propagation (RED first). Host
+suite 89 passed; Go vet + tests green. Binary 09cdf37c… deployed 10:33, daemon ticking,
+clock.json carries power_button_sleep true. Physical verification needs a human press: the user
+will try it; exits meanwhile: `tabloid tablet restore`, reboot, hold-power force-off.

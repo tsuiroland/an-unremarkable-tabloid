@@ -39,6 +39,7 @@ holidays = ["2026-12-25", "2026-12-26", "2027-01-01"]
 
 [tablet]
 host = "192.168.50.177"
+power_button_sleep = true  # short-press the power button = sleep (screen off) while the dashboard is up; press again to wake
 key = "~/.ssh/id_ed25519"  # the host key enrolled on the tablet (code default: ~/.ssh/remarkable_dashboard)
 
 [xkcd]

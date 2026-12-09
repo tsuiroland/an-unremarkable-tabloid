@@ -61,6 +61,9 @@ moving `#clock` is safe). Full procedure: docs/layout.md §8.
 
 ### Undo
 
+- **Screen off / stock UI**: short-press the power button to sleep the tablet while the
+  dashboard is up (press again to wake; the next refresh wakes and redraws it); `uv run
+  tabloid tablet restore` stops our units and brings the stock UI back; a reboot always does
 - `uv run tabloid tablet restore` — stop our units, bring the stock UI back
 - `uv run tabloid tablet uninstall` — remove everything tabloid put on the tablet
 - or just reboot the tablet — nothing of ours survives a reboot

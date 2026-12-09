@@ -30,7 +30,7 @@ DEFAULTS: dict[str, Any] = {
     "quotes": {"enabled": True, "file": "quotes.txt"},
     "schedule": {"minutes": 30},
     "tablet": {"host": "10.11.99.1", "user": "root", "remote_dir": "/home/root/tabloid",
-               "sleep": True, "awake_seconds": 180},
+               "sleep": True, "awake_seconds": 180, "power_button_sleep": True},
 }
 
 

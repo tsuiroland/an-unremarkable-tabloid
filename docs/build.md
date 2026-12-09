@@ -24,9 +24,10 @@ Built from source on 2026-12-09 from `device/clock/` (package `main` of module
 - Toolchain: `go version go1.27.4 linux/amd64` (mise)
 - Build command (from `device/`):
   `GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o ../unremarkable/bin/tabloid-clock-armv7 ./clock`
-- sha256 (shipped now — rebuilt 2026-12-09 for the tick-on-battery policy: `tickPolicy`,
-  `tick_on_battery` in clock.json, hold on battery while the policy is on):
-  `db7cbd061a55fdb701c2856a69284977001a054b5cb4c2c5605acccdcaf8a0fe`
+- sha256 (shipped now — rebuilt 2026-12-09 for the power button in dashboard mode
+  (`power_button_sleep`): short press suspends and hands the tablet to the sleep loop):
+  `09cdf37c2d38a5e7b204704c4ee499740b2e9f0ebb2966180702f1d12fafc06f`
+- sha256 (replaced, earlier builds of 2026-12-09): `db7cbd061a55fdb701c2856a69284977001a054b5cb4c2c5605acccdcaf8a0fe`
 - sha256 (replaced, earlier builds of 2026-12-09): `811f58b0474d4ea150f46213332a29ea461cd712eb1981bd38e5cfb3f0199438`
 - sha256 (replaced, earlier builds of 2026-12-09): `0e2b66e0d4fedb2a4e427cf1fa4ea6d69b59c99af69d6c0a0424f1b442861736`
   (after the Task 10 review) and `5374bc9cc72118b2d3b05bada7ffb10be1bb645af9a5b754d8e689841fa35dda` (first)

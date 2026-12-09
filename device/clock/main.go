@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -41,6 +42,11 @@ type clockCfg struct {
 	CH            int    `json:"ch"`
 	Waveform      string `json:"waveform"`
 	TickOnBattery bool   `json:"tick_on_battery"` // user's ruling 2026-12-09: tick on battery too (~13 %/h)
+
+	// PowerButtonSleep restores the power button in dashboard mode: a short
+	// press suspends the tablet (xochitl, the stock handler, is stopped while
+	// the page is up). User ruling 2026-12-09 after the A5 test.
+	PowerButtonSleep bool `json:"power_button_sleep"`
 }
 
 // rect is the clock box in panel coordinates.
@@ -268,6 +274,7 @@ type daemon struct {
 	cleaned time.Time     // last GC16 clean
 	retryAt time.Time     // a failed load is not retried before this instant
 	retryW  time.Duration // backoff between failed loads (doubles to 10 min)
+	power   atomic.Bool   // power_button_sleep, read by the button watcher
 }
 
 // screen is the framebuffer geometry; without one (tests) the rM1 panel.
@@ -354,6 +361,7 @@ func (d *daemon) reload() {
 		if err == nil {
 			d.cfg, d.atlas = cfg, atlas
 			d.drawn = time.Time{} // force a redraw with the new geometry
+			d.power.Store(cfg.PowerButtonSleep)
 			// The push that wrote this file also redrew the page with a full
 			// GC16: no regional clean is due yet.
 			d.cleaned = now
@@ -489,6 +497,11 @@ func (d *daemon) run(once bool) int {
 	defer fb.Close()
 	d.fb = fb
 	d.cleaned = time.Now()
+	if p := powerKeyDevice("/proc/bus/input/devices"); p != "" {
+		go watchPowerKey(p, &d.power, d.dir, log.Printf)
+	} else {
+		log.Printf("power key: no gpio-keys device found; button handling off")
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	for {

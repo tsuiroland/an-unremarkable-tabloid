@@ -69,6 +69,13 @@ loop every second
    └─ rm -f hold; do not touch fb0; sleep 60      (sleep loop owns the tablet)
 ```
 
+Power button (user ruling 2026-12-09, `tablet.power_button_sleep`, default true): while the
+dashboard is up xochitl is stopped and with it the stock power-button handler, so the daemon
+watches `gpio-keys` itself. A short press suspends the tablet a second later, removes `hold`
+and stops the clock unit — the tablet then behaves like a stock tablet on battery (sleeps
+between the :00/:30 windows); press again to wake, and the next push brings the dashboard
+and the daemon back. An unreadable or missing button device simply leaves the button inert.
+
 Local time = tablet clock + `offset` (host UTC offset in seconds; HKT = 28800, no DST).
 Exit on SIGTERM (transient unit stop). Never writes outside `/dev/fb0` and `/home/root/tabloid`.
 

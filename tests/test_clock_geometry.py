@@ -133,6 +133,8 @@ def test_render_writes_clock_json(tmp_path):
     assert clock_data["waveform"] == "A2", f"waveform={clock_data['waveform']}, expected 'A2'"
     assert clock_data["tick_on_battery"] is True, \
         f"tick_on_battery={clock_data.get('tick_on_battery')}, expected True (the default)"
+    assert clock_data["power_button_sleep"] is True, \
+        f"power_button_sleep={clock_data.get('power_button_sleep')}, expected True (the default)"
     
     glyphs_path = tmp_path / "clock-glyphs.png"
     assert glyphs_path.exists(), "clock-glyphs.png not written"
