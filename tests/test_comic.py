@@ -132,7 +132,7 @@ def test_prepare_preserves_aspect(tmp_path):
     assert w == 557
     assert abs(h - 56) <= 1
     # The 16-level snap is pinned here: grey 100 must come out as round(100/17)*17 = 102.
-    assert img.getpixel((278, 150)) == 102
+    assert img.getpixel((278, 190)) == 102
 
 
 def test_pick_skips_items_without_image():
