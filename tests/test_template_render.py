@@ -32,7 +32,7 @@ def make_ctx(**over) -> dict:
         "cfg": config.merge(config.DEFAULTS, {}),
         "screen": "day", "masthead": "The Tsui Times", "sad": False,
         "now": dt.datetime(2026, 12, 8, 17, 30), "updated": "5:30 PM", "problems": [],
-        "weather": None, "aqi": None, "comic": None, "calendar": None,
+        "weather": None, "aqi": None, "comic": None, "calendar": {},
         "quote": {"text": "Test quote", "author": "Test Author", "source": "test.org"},
         "wifi": {"state": "up", "rssi": None},
         "month": {"name": "December", "year": 2026, "week": 50, "weeks": []},
@@ -171,11 +171,17 @@ def test_empty_feed_message():
 
 
 def test_calendar_states():
-    # (c) no calendar configured vs. a calendar with nothing on it
+    # (c) no calendar configured: the whole calendar section is skipped and the
+    # news fills the middle column; a calendar with nothing on it still renders.
     page, _, _ = render.html(make_ctx(calendar=None, list_events=[]))
-    assert "No calendar configured" in page
+    assert "No calendar configured" not in page
+    assert 'id="month"' not in page
+    assert 'id="list-head"' not in page
+    assert 'class="news-low full"' in page
+    assert "Nothing in the past 3 h" in page or ".hl" in page
     page, _, _ = render.html(make_ctx(calendar={}, list_events=[]))
     assert "Nothing scheduled" in page
+    assert 'class="news-low full"' not in page
 
 
 def test_month_cells():

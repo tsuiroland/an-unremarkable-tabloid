@@ -94,6 +94,7 @@
          flex-direction: column; min-height: 0; overflow: hidden; }
   .col:nth-child(2) { padding-left: 22px; }
   .col:last-child { border-right: 0; padding: 0 0 0 22px; }
+  .col.notes-col { padding-left: 22px; }
   .kicker { font-size: 20px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase;
             color: var(--soft); padding-bottom: 4px; margin-bottom: 6px; border-bottom: 1.5px solid var(--rule); }
 
@@ -130,8 +131,18 @@
                 -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
   .quote-attr { margin-top: 20px; font-size: 23px; font-weight: 500; color: var(--faint); }
 
-  /* column 2 — month view + today's/tomorrow's list + the pen-notes bar */
+  /* column 2 — month view + today's/tomorrow's list, and the news pinned at
+     the bottom */
   .cal { display: flex; flex-direction: column; }
+  .cal-top { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+  .news-low { flex: 0 0 auto; max-height: 38%; min-height: 0; overflow: hidden;
+              margin-top: auto; border-top: 1.5px solid var(--rule);
+              padding-top: 8px; }
+  .news-low.full { flex: 1 1 0; max-height: none; }
+  .news-low .kicker { font-size: 21px; letter-spacing: 2.5px; padding-bottom: 3px; margin-bottom: 6px; }
+  .news-low .hl { font-size: 22px; line-height: 28px; height: 28px; }
+  .notes-col { display: flex; flex-direction: column; justify-content: flex-end; min-height: 0;
+               padding: 0 0 0 22px; }
   .notesbar { margin-top: auto; padding-top: 10px; display: flex; gap: 12px; align-items: center; }
   .nchip { border: 1.5px solid var(--ink); border-radius: 8px; padding: 3px 12px;
            font-size: 21px; font-weight: 600; white-space: nowrap; }
@@ -247,8 +258,10 @@
     </div>
     </div>
 
-    {#- column 2: month view + today's/tomorrow's list -#}
+    {#- column 2: month view + today's/tomorrow's list, with the news pinned below -#}
     <div class="col cal">
+      {% if calendar is not none %}
+      <div class="cal-top">
       <div class="month" id="month">
         <div class="head"><div class="name">{{ month.name }} {{ month.year }}</div><div class="yr">WEEK {{ month.week }}</div></div>
         <div class="grid">
@@ -259,9 +272,7 @@
         </div>
       </div>
       <h2 id="list-head">{{ 'Tomorrow' if list_day == 'tomorrow' else 'Today' }} · {{ now.strftime('%a') }} {{ now.day }}</h2>
-      {% if calendar is none %}
-        <p class="calnote">No calendar configured</p>
-      {% elif list_events %}
+      {% if list_events %}
         {% for e in list_events %}
         <div class="ev"><div class="when">{{ '' if e.all_day else e.time }}</div><div class="what">{{ e.title }}</div></div>
         {% endfor %}
@@ -271,29 +282,35 @@
       {% if other_line %}
       <div class="tmr">{{ 'Today' if list_day == 'tomorrow' else 'Tomorrow' }}: {% for e in other_line %}<b>{{ e.time }}</b> {{ e.title }}{{ ' · ' if not loop.last }}{% endfor %}</div>
       {% endif %}
+      </div>
+      {% endif %}
+
+      {#- news pinned to the bottom of the middle column (or filling it when no calendar) -#}
+      <div class="news-low{% if calendar is none %} full{% endif %}" id="news">
+        {% if headlines %}
+          {% for f in headlines %}
+          <div class="feed"><div class="kicker">{{ f.name }} · past 3 h</div>
+            {% if f["items"] %}
+              {% for h in f["items"][:6] %}<div class="hl">{{ h.title }}</div>{% endfor %}
+            {% else %}
+              <div class="hl none">Nothing in the past 3 h</div>
+            {% endif %}
+          </div>
+          {% endfor %}
+        {% else %}
+          <div class="feed"><div class="hl none">Nothing in the past 3 h</div></div>
+        {% endif %}
+      </div>
+    </div>
+
+    {#- column 3: notes, write-only -#}
+    <div class="col notes-col" id="notes-col">
       <div class="notesbar" id="notesbar">
         <span class="nchip" id="chip-draw">✎ notes</span>
         <span class="nchip" id="chip-undo">↶ undo</span>
         <span class="nchip" id="chip-clear">✕ clear</span>
         <span class="nhint">pen writes here</span>
       </div>
-    </div>
-
-    {#- column 3: news, past 3 h -#}
-    <div class="col" id="news">
-      {% if headlines %}
-        {% for f in headlines %}
-        <div class="feed"><div class="kicker">{{ f.name }} · past 3 h</div>
-          {% if f["items"] %}
-            {% for h in f["items"][:10] %}<div class="hl">{{ h.title }}</div>{% endfor %}
-          {% else %}
-            <div class="hl none">Nothing in the past 3 h</div>
-          {% endif %}
-        </div>
-        {% endfor %}
-      {% else %}
-        <div class="feed"><div class="hl none">Nothing in the past 3 h</div></div>
-      {% endif %}
     </div>
   {% endif %}
   </main>

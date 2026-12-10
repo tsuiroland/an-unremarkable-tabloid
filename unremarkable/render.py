@@ -250,8 +250,8 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
         # plus each chip, in PAGE coordinates — mapped to panel coords below.
         # Only on screens that have the calendar column at all (lowbattery does
         # not): checking presence first avoids a 30 s locator timeout there.
-        if page.evaluate("!!document.querySelector('.cal') && !!document.querySelector('#notesbar')"):
-            cal = page.locator(".cal").bounding_box()
+        if page.evaluate("!!document.querySelector('.notes-col') && !!document.querySelector('#notesbar')"):
+            cal = page.locator(".notes-col").bounding_box()
             bar = page.locator("#notesbar").bounding_box()
             if cal and bar and bar["y"] > cal["y"]:
                 geom["notes_quad_page"] = [cal["x"], cal["y"], cal["width"], bar["y"] - cal["y"] - 6]
