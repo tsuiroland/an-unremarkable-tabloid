@@ -138,7 +138,6 @@
   .news-low { flex: 0 0 auto; max-height: 38%; min-height: 0; overflow: hidden;
               margin-top: auto; border-top: 1.5px solid var(--rule);
               padding-top: 8px; }
-  .news-low.full { flex: 1 1 0; max-height: none; }
   .news-low .kicker { font-size: 21px; letter-spacing: 2.5px; padding-bottom: 3px; margin-bottom: 6px; }
   .news-low .hl { font-size: 22px; line-height: 28px; height: 28px; }
   .notes-col { display: flex; flex-direction: column; justify-content: flex-end; min-height: 0;
@@ -260,7 +259,6 @@
 
     {#- column 2: month view + today's/tomorrow's list, with the news pinned below -#}
     <div class="col cal">
-      {% if calendar is not none %}
       <div class="cal-top">
       <div class="month" id="month">
         <div class="head"><div class="name">{{ month.name }} {{ month.year }}</div><div class="yr">WEEK {{ month.week }}</div></div>
@@ -283,10 +281,9 @@
       <div class="tmr">{{ 'Today' if list_day == 'tomorrow' else 'Tomorrow' }}: {% for e in other_line %}<b>{{ e.time }}</b> {{ e.title }}{{ ' · ' if not loop.last }}{% endfor %}</div>
       {% endif %}
       </div>
-      {% endif %}
 
-      {#- news pinned to the bottom of the middle column (or filling it when no calendar) -#}
-      <div class="news-low{% if calendar is none %} full{% endif %}" id="news">
+      {#- news pinned to the bottom of the middle column -#}
+      <div class="news-low" id="news">
         {% if headlines %}
           {% for f in headlines %}
           <div class="feed"><div class="kicker">{{ f.name }} · past 3 h</div>

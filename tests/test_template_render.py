@@ -171,17 +171,16 @@ def test_empty_feed_message():
 
 
 def test_calendar_states():
-    # (c) no calendar configured: the whole calendar section is skipped and the
-    # news fills the middle column; a calendar with nothing on it still renders.
+    # (c) the calendar section renders even with nothing configured (no "No
+    # calendar configured" text); an empty list says "Nothing scheduled".
     page, _, _ = render.html(make_ctx(calendar=None, list_events=[]))
     assert "No calendar configured" not in page
-    assert 'id="month"' not in page
-    assert 'id="list-head"' not in page
-    assert 'class="news-low full"' in page
-    assert "Nothing in the past 3 h" in page or ".hl" in page
+    assert 'id="month"' in page
+    assert 'id="list-head"' in page
+    assert "Nothing scheduled" in page
     page, _, _ = render.html(make_ctx(calendar={}, list_events=[]))
     assert "Nothing scheduled" in page
-    assert 'class="news-low full"' not in page
+    assert 'id="month"' in page
 
 
 def test_month_cells():
