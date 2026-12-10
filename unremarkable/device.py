@@ -14,6 +14,7 @@ import io
 import os
 import posixpath
 import re
+import hashlib
 import shlex
 import sys
 import time
@@ -372,25 +373,24 @@ class Tablet:
         if not enabled:
             return
         d = shlex.quote(self.remote_dir)
+        blob = resources.files("unremarkable").joinpath("bin/tabloid-mode-armv7").read_bytes()
+        local_sha = hashlib.sha256(blob).hexdigest()
+        # Reference the LOCAL binary's hash, not the remote one: the remote file
+        # only changes when we upload, so comparing it would never detect a newer
+        # build (this silently kept outdated watchers in place).
+        active = self.run(f"systemctl is-active {MODE_UNIT}", check=False).strip() == "active"
+        mark = self.run(f"cat {d}/mode-version 2>/dev/null", check=False).strip()
+        if active and mark == local_sha:
+            return  # the running watcher is current
         binary = shlex.quote(posixpath.join(self.remote_dir, "tabloid-mode"))
-        # show()'s install gate only checks tabloid-show + tabloid-clock, so an
-        # install made before this watcher existed never uploaded it — upload on
-        # demand when the binary is missing.
-        if self.run(f"test -x {binary} && echo yes", check=False).strip() != "yes":
-            blob = resources.files("unremarkable").joinpath("bin/tabloid-mode-armv7").read_bytes()
-            self.put(blob, posixpath.join(self.remote_dir, "tabloid-mode"), mode="755")
-        if self.run(f"systemctl is-active {MODE_UNIT}", check=False).strip() == "active":
-            cur = self.run(f"sha256sum {binary} 2>/dev/null | cut -d' ' -f1", check=False).strip()
-            mark = self.run(f"cat {d}/mode-version 2>/dev/null", check=False).strip()
-            if cur and cur == mark:
-                return  # the running watcher is current
+        self.put(blob, posixpath.join(self.remote_dir, "tabloid-mode"), mode="755")
         self.stop_mode()
         out = self.run(f"systemd-run --unit={MODE_UNIT} --collect {d}/tabloid-mode -dir {self.remote_dir} "
                        f"2>&1 || echo __mode_start_failed__", check=False)
         if "__mode_start_failed__" in out:
             print(f"warning: mode watcher not started: {out.strip()}", file=sys.stderr)
             return
-        self.run(f"sha256sum {binary} 2>/dev/null | cut -d' ' -f1 > {d}/mode-version", check=False)
+        self.run(f"printf %s {local_sha} > {d}/mode-version", check=False)
 
     def stop_mode(self) -> None:
         self.run(f"systemctl stop {MODE_UNIT} 2>/dev/null; systemctl reset-failed {MODE_UNIT} 2>/dev/null; true",
@@ -403,23 +403,21 @@ class Tablet:
         if not enabled:
             return
         d = shlex.quote(self.remote_dir)
-        # The tablet-side name drops the arch suffix, like tabloid-clock.
+        blob = resources.files("unremarkable").joinpath("bin/tabloid-notes-armv7").read_bytes()
+        local_sha = hashlib.sha256(blob).hexdigest()
         binary = shlex.quote(posixpath.join(self.remote_dir, "tabloid-notes"))
-        if self.run(f"test -x {binary} && echo yes", check=False).strip() != "yes":
-            blob = resources.files("unremarkable").joinpath("bin/tabloid-notes-armv7").read_bytes()
-            self.put(blob, posixpath.join(self.remote_dir, "tabloid-notes"), mode="755")
-        if self.run(f"systemctl is-active {NOTES_UNIT}", check=False).strip() == "active":
-            cur = self.run(f"sha256sum {binary} 2>/dev/null | cut -d' ' -f1", check=False).strip()
-            mark = self.run(f"cat {d}/notes-version 2>/dev/null", check=False).strip()
-            if cur and cur == mark:
-                return  # the running daemon is current
+        active = self.run(f"systemctl is-active {NOTES_UNIT}", check=False).strip() == "active"
+        mark = self.run(f"cat {d}/notes-version 2>/dev/null", check=False).strip()
+        if active and mark == local_sha:
+            return  # the running daemon is current
+        self.put(blob, posixpath.join(self.remote_dir, "tabloid-notes"), mode="755")
         self.stop_note()
         out = self.run(f"systemd-run --unit={NOTES_UNIT} --collect {binary} -dir {self.remote_dir} "
                        f"2>&1 || echo __notes_start_failed__", check=False)
         if "__notes_start_failed__" in out:
             print(f"warning: notes daemon not started: {out.strip()}", file=sys.stderr)
             return
-        self.run(f"sha256sum {binary} 2>/dev/null | cut -d' ' -f1 > {d}/notes-version", check=False)
+        self.run(f"printf %s {local_sha} > {d}/notes-version", check=False)
 
     def stop_note(self) -> None:
         self.run(f"systemctl stop {NOTES_UNIT} 2>/dev/null; systemctl reset-failed {NOTES_UNIT} 2>/dev/null; true",

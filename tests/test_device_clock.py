@@ -352,6 +352,13 @@ def test_draw_failure_restarts_xochitl():
 
 # --- mode watcher (item 4): start gating, staleness restart, restore, push skip
 
+def _local_sha(binary_name: str) -> str:
+    import hashlib
+    from importlib import resources
+    blob = resources.files("unremarkable").joinpath(binary_name).read_bytes()
+    return hashlib.sha256(blob).hexdigest()
+
+
 def _fake_run_responds(t: "FakeTablet") -> None:
     """Teach the fake's run() about the mode binary/marker probes."""
     orig = t.run
@@ -390,7 +397,7 @@ def test_start_mode_starts_once_and_keeps_current(tmp_path):
     # second call with the watcher already active and the marker matching: no restart
     t2cmds_before = len(t.commands)
     t.is_active["tabloid-mode"] = "active"
-    t.mode_version_mark = "mode-sha-1"
+    t.mode_version_mark = _local_sha("bin/tabloid-mode-armv7")
     t.start_mode(True)
     assert len([c for c in t.commands if "systemd-run" in c and "tabloid-mode" in c]) == 1
     assert len(t.commands) > t2cmds_before  # probes ran, but no second systemd-run
@@ -469,21 +476,12 @@ def test_stale_notes_marker_after_reboot_does_not_skip(tmp_path, monkeypatch):
     assert "shown" in shown, "a stale notes marker without the watcher must not skip"
 
 
-def test_start_mode_uploads_missing_binary(tmp_path):
-    """A tablet installed before the watcher existed gets the binary on demand."""
+def test_start_mode_uploads_when_marker_stale(tmp_path):
+    """A tablet with a stale marker (or not yet started) gets the binary uploaded."""
     t = FakeTablet(tmp_path)
     _fake_run_responds(t)
     t.is_active["tabloid-mode"] = "inactive"
-    t.mode_sha = "mode-sha-1"
-    t.mode_version_mark = ""
-    orig_run = t.run
-
-    def run(command, check=True, stdin=None):  # noqa: ANN001
-        if "test -x" in command and "tabloid-mode" in command:
-            t.commands.append(command)
-            return "no\n"  # binary missing
-        return orig_run(command, check=check, stdin=stdin)
-    t.run = run  # type: ignore[assignment]
+    t.mode_version_mark = "stale-sha"
     t.start_mode(True)
     assert any(name.endswith("tabloid-mode") for name, _, mode in t.puts if mode == "755"), \
         f"binary not uploaded: {t.puts}"
@@ -500,17 +498,6 @@ def test_start_note_disabled_is_noop(tmp_path):
 
 def test_start_note_uploads_and_starts_when_missing(tmp_path):
     t = FakeTablet(tmp_path)
-    orig = t.run
-
-    def run(command, check=True, stdin=None):  # noqa: ANN001
-        if "test -x" in command and "tabloid-notes" in command:
-            t.commands.append(command)
-            return "no\n"
-        if command.startswith("sha256sum") and "tabloid-notes" in command and "cut" in command:
-            t.commands.append(command)
-            return "notes-sha-1\n"
-        return orig(command, check=check, stdin=stdin)
-    t.run = run  # type: ignore[assignment]
     t.is_active["tabloid-notes"] = "inactive"
     t.start_note(True)
     assert any(name.endswith("/tabloid-notes") for name, _, mode in t.puts if mode == "755"), t.puts
@@ -521,14 +508,12 @@ def test_start_note_uploads_and_starts_when_missing(tmp_path):
 def test_start_note_keeps_current_daemon(tmp_path):
     t = FakeTablet(tmp_path)
     orig = t.run
+    real_sha = _local_sha("bin/tabloid-notes-armv7")
 
     def run(command, check=True, stdin=None):  # noqa: ANN001
-        if command.startswith("sha256sum") and "tabloid-notes" in command and "cut" in command:
-            t.commands.append(command)
-            return "notes-sha-1\n"
         if command.startswith("cat") and "notes-version" in command:
             t.commands.append(command)
-            return "notes-sha-1\n"
+            return real_sha + "\n"
         return orig(command, check=check, stdin=stdin)
     t.run = run  # type: ignore[assignment]
     t.is_active["tabloid-notes"] = "active"
