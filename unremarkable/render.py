@@ -255,6 +255,7 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
             bar = page.locator("#notesbar").bounding_box()
             if cal and bar and bar["y"] > cal["y"]:
                 geom["notes_quad_page"] = [cal["x"], cal["y"], cal["width"], bar["y"] - cal["y"] - 6]
+                geom["notes_bar_page"] = [bar["x"], bar["y"], bar["width"], bar["height"]]
                 chips = {}
                 for name in ("draw", "undo", "clear"):
                     b = page.locator(f"#chip-{name}").bounding_box()
@@ -342,5 +343,8 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
             cx, cy, cw2, ch2 = to_panel_rect(tuple(page_rect), rotate, w, h)
             chips[name] = {"x": cx, "y": cy, "w": cw2, "h": ch2}
         nj = {"quadrant": {"x": qx, "y": qy, "w": qw, "h": qh}, "chips": chips}
+        if geom.get("notes_bar_page"):
+            bx, by, bw, bh = to_panel_rect(tuple(geom["notes_bar_page"]), rotate, w, h)
+            nj["notes_bar"] = {"x": bx, "y": by, "w": bw, "h": bh}
         (out_dir / "notes.json").write_text(json.dumps(nj, indent=2) + "\n", "utf-8")
     return panel, preview

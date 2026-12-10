@@ -226,3 +226,43 @@ func TestImageRectUnionAccumulates(t *testing.T) {
 		t.Fatalf("dirty bbox = %v", r)
 	}
 }
+
+
+func TestStrokeStartInQuadrantRegardlessOfWriting(t *testing.T) {
+	// The quadrant is the writing surface: a touch there must start a stroke
+	// even if note mode has not been turned on yet — handle() turns it on.
+	p := testPen()
+	p.Writing = false
+	p.step(ev(evKey, btnToolPen, 1))
+	p.step(ev(evAbs, absX, 640)) // raw X -> panel Y
+	p.step(ev(evAbs, absY, 800)) // raw Y -> panel X
+	act, _ := p.step(ev(evKey, btnTouch, 1))
+	if act != actStrokeStart {
+		t.Fatalf("quadrant touch while writing=off = %v, want actStrokeStart", act)
+	}
+}
+
+func TestStripTapTogglesNoteMode(t *testing.T) {
+	p := testPen()
+	p.NotesBar = rect{X: 1000, Y: 100, W: 200, H: 500} // covers panel (1100, 300)
+	p.step(ev(evKey, btnToolPen, 1))
+	p.step(ev(evAbs, absY, 2200)) // raw Y -> panel X = 1100 (inside the strip)
+	p.step(ev(evAbs, absX, 600))  // raw X -> panel Y = 300 (clear of chips)
+	act, _ := p.step(ev(evKey, btnTouch, 1))
+	if act != actToggleNotes {
+		t.Fatalf("strip tap (outside chips) = %v, want actToggleNotes", act)
+	}
+}
+
+func TestStripTapWithChipWins(t *testing.T) {
+	p := testPen()
+	p.NotesBar = rect{X: 1000, Y: 100, W: 200, H: 500}
+	p.Chips["undo"] = rect{X: 1100, Y: 300, W: 100, H: 80} // inside the strip
+	p.step(ev(evKey, btnToolPen, 1))
+	p.step(ev(evAbs, absY, 2200)) // panel X 1100
+	p.step(ev(evAbs, absX, 600))  // panel Y 300
+	act, _ := p.step(ev(evKey, btnTouch, 1))
+	if act != actUndo {
+		t.Fatalf("chip tap inside the strip = %v, want actUndo", act)
+	}
+}

@@ -282,6 +282,11 @@ def test_notes_geometry_written(tmp_path):
         assert 0 <= rect["y"] and rect["y"] + rect["h"] <= 1872, rect
         assert rect["w"] > 0 and rect["h"] > 0, rect
     assert set(chips) == {"draw", "undo", "clear"}
+    bar = data["notes_bar"]
+    assert bar["x"] <= min(c["x"] for c in chips.values())
+    assert bar["x"] + bar["w"] >= max(c["x"] + c["w"] for c in chips.values())
+    assert bar["y"] <= min(c["y"] for c in chips.values())
+    assert bar["y"] + bar["h"] >= max(c["y"] + c["h"] for c in chips.values())
     # the quadrant is the big writing band (landscape: wide), chips are small
     assert q["w"] > 600, f"quadrant too small: {q}"
     assert all(c["w"] * c["h"] < q["w"] * q["h"] / 2 for c in chips.values()), chips

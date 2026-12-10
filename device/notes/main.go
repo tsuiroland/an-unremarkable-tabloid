@@ -120,6 +120,9 @@ func (r rect) contains(x, y int) bool {
 type geometry struct {
 	Quadrant rect            `json:"quadrant"`
 	Chips    map[string]rect `json:"chips"` // draw / undo / clear
+	// NotesBar is the whole "pen writes here" strip (hint + chips). A tap in
+	// it that doesn't hit a chip toggles note mode — the natural gesture.
+	NotesBar rect `json:"notes_bar"`
 }
 
 // ---- strokes ----
@@ -168,8 +171,9 @@ func saveStrokes(path string, strokes []stroke) error {
 
 // penState tracks one digitizer and turns events into drawing actions.
 type penState struct {
-	Quad  rect
-	Chips map[string]rect
+	Quad     rect
+	Chips    map[string]rect
+	NotesBar rect
 	// The rM1 glass reports a swapped raw frame: raw X spans the panel's
 	// HEIGHT (spike 2026-12-09: max 20967) and raw Y its WIDTH (max 15725),
 	// so ScalePX converts raw Y -> panel X and ScalePY raw X -> panel Y.
@@ -183,6 +187,10 @@ type penState struct {
 	pressure int32
 	stroking bool
 }
+
+// chipOrder is deterministic: the narrower, destructive chips win before the
+// broad toggle zones (draw chip, notes-bar strip).
+var chipOrder = []string{"clear", "undo", "draw"}
 
 func (p *penState) panel() (int, int) {
 	return int(float64(p.y) * p.ScalePX), int(float64(p.x) * p.ScalePY)
@@ -218,13 +226,27 @@ func (p *penState) step(ev evdevEvent) (action, point) {
 			if ev.Value == 1 && !p.touching {
 				p.touching = true
 				px, py := p.panel()
-				for name, act := range map[string]action{"draw": actToggleNotes, "undo": actUndo, "clear": actClear} {
+				for _, name := range chipOrder {
 					if r, ok := p.Chips[name]; ok && r.contains(px, py) {
+						act := actToggleNotes
+						if name == "undo" {
+							act = actUndo
+						} else if name == "clear" {
+							act = actClear
+						}
 						p.touching = false // a tap, not a stroke
 						return act, point{X: px, Y: py}
 					}
 				}
-				if p.Writing && p.Quad.contains(px, py) {
+				if p.NotesBar.contains(px, py) {
+					// the hint strip but not the chips: toggle note mode
+					p.touching = false
+					return actToggleNotes, point{X: px, Y: py}
+				}
+				if p.Quad.contains(px, py) {
+					// The whole quadrant is a writing surface: even with a
+					// tapped-not-aimed pen, ink should appear. Note mode turns
+					// on in handle().
 					p.stroking = true
 					return actStrokeStart, point{X: px, Y: py, W: p.penWidth()}
 				}
@@ -566,7 +588,12 @@ func (d *notesDaemon) handle(act action, pt point) {
 		log.Printf("notes: cleared")
 	case actStrokeStart:
 		if !d.writing {
-			return
+			// The pen landed on the writing area: turn note mode on in place.
+			d.toggle()
+			if !d.writing {
+				return // saveQuad failed — wait for the next touch
+			}
+			log.Printf("notes: writing on (stroke in quadrant)")
 		}
 		d.strokes = append(d.strokes, stroke{Points: []point{pt}})
 		d.painter.paintDot(pt.X, pt.Y, pt.W)
@@ -728,7 +755,7 @@ func main() {
 	}
 
 	pen := &penState{
-		Quad: geom.Quadrant, Chips: geom.Chips,
+		Quad: geom.Quadrant, Chips: geom.Chips, NotesBar: geom.NotesBar,
 		ScalePX: scalePX, ScalePY: scalePY,
 		MaxPressure: maxPressure, Writing: false,
 	}
@@ -776,6 +803,10 @@ func main() {
 			}
 		case <-pageTicker.C:
 			d.pageChanged()
+			// keep the machine honest with the fresh geometry
+			pen.Chips = d.geometry.Chips
+			pen.Quad = d.geometry.Quadrant
+			pen.NotesBar = d.geometry.NotesBar
 		case <-flushTicker.C:
 			if d.writing {
 				if err := d.painter.flush(*flushEvery); err != nil {
