@@ -134,10 +134,9 @@
   /* column 2 — month view + today's/tomorrow's list, and the news pinned at
      the bottom */
   .cal { display: flex; flex-direction: column; }
-  .cal-top { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
-  .news-low { flex: 0 0 auto; max-height: 46%; min-height: 0; overflow: hidden;
-              margin-top: auto; border-top: 1.5px solid var(--rule);
-              padding-top: 8px; }
+  .cal-top { flex: 0 0 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+  .news-low { flex: 1 1 0; min-height: 0; overflow: hidden; margin-top: 8px;
+              border-top: 1.5px solid var(--rule); padding-top: 8px; }
   .news-low .kicker { font-size: 21px; letter-spacing: 2.5px; padding-bottom: 3px; margin-bottom: 6px; }
   .news-low .hl { font-size: 22px; line-height: 28px; height: 28px; }
   .notes-col { display: flex; flex-direction: column; justify-content: flex-end; min-height: 0;
