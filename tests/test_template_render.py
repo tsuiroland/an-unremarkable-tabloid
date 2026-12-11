@@ -95,8 +95,8 @@ def test_sections_present(tmp_path):
 
 
 def test_every_screen_same_layout(tmp_path):
-    # A11: morning/day/night are the same three-column page — only the
-    # masthead greeting and the Today/Tomorrow list head change.
+    # A11: morning/day/night are the same three-column page with the same
+    # structural slots — only the masthead greeting changes.
     import re
 
     pages = {}
@@ -106,12 +106,9 @@ def test_every_screen_same_layout(tmp_path):
     for at, page in pages.items():
         for el in ("month", "news", "quote"):
             assert f'id="{el}"' in page, f"{at}: missing #{el}"
-    # the list head under the month grid: Tomorrow on the night screen, Today otherwise
-    heads = {at: re.search(r'id="list-head"[^>]*>\s*(\w+)', page).group(1)
-             for at, page in pages.items()}
-    assert heads["23:00"] == "Tomorrow"
-    assert heads["13:00"] == "Today"
-    assert heads["09:00"] == "Today"
+        # the empty-list line is gone entirely; the other-day line is the only one
+        assert 'id="list-head"' not in page
+        assert "Nothing scheduled" not in page
 
 
 # --- template-level tests (render.html with a crafted ctx; no browser) -------
@@ -171,16 +168,21 @@ def test_empty_feed_message():
 
 
 def test_calendar_states():
-    # (c) the calendar section renders even with nothing configured (no "No
-    # calendar configured" text); an empty list says "Nothing scheduled".
+    # (c) the calendar section renders even with nothing configured (no
+    # "No calendar configured" text, no empty-list line) — the list is just
+    # absent until there is something to show.
     page, _, _ = render.html(make_ctx(calendar=None, list_events=[]))
     assert "No calendar configured" not in page
+    assert "Nothing scheduled" not in page
+    assert 'id="list-head"' not in page
     assert 'id="month"' in page
-    assert 'id="list-head"' in page
-    assert "Nothing scheduled" in page
     page, _, _ = render.html(make_ctx(calendar={}, list_events=[]))
-    assert "Nothing scheduled" in page
+    assert "Nothing scheduled" not in page
     assert 'id="month"' in page
+    # with events, the list rows render
+    page, _, _ = render.html(make_ctx(calendar={}, list_events=[
+        {"time": "09:30", "all_day": False, "title": "Standup"}]))
+    assert "Standup" in page
 
 
 def test_month_cells():

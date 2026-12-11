@@ -49,7 +49,7 @@ is tabloid as cloned. Types are Python-ish on the host side, C structs on the de
 | `calendar` | `{today: list[event], upcoming: list[day]}` or None | sources/calendar | `event = {title:str, time:str ("All day" or "HH:MM"), all_day:bool}`; `day = {date:date, label:str, events:list[event]}` |
 | `month` | `{name:str, year:int, week:int, weeks:list[list[cell]]}` **ours** | data.py (from the same iCal data) | `cell = {day:int, date:date, in_month:bool, today:bool, holiday:bool, events:int}`; 5 or 6 weeks, Sunday first |
 | `comic` | `{source:str, title:str, image:str (file path), url:str, published:datetime}` or None **ours** | sources/comic.py | Deterministic per local date; `None` → "No comic today" box |
-| `list_day` | `"today"` or `"tomorrow"` (the night screen lists tomorrow) **ours** | data.py | Drives the list head under the month grid |
+| `list_day` | `"today"` or `"tomorrow"` (the night screen lists tomorrow) **ours** | data.py | Which day the events list under the month grid shows, and the label on the other-day line (`other_line`) |
 | `list_events` | list[event], at most 4 **ours** | data.py | Today: the filtered upcoming events (calendar['today']); tomorrow: calendar['by_day'][tomorrow] |
 | `other_line` | list[`{time: str, title: str}`], at most 2 **ours** | data.py | The other day's first events, for the line at the bottom of the calendar column |
 | `tm`, `xkcd`, `onthisday`, `glance` | None | data.py | Retired on this branch (kept in the context as None so old guards render); the comic module replaced `xkcd` |

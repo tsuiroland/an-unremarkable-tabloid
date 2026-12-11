@@ -135,7 +135,7 @@
      the bottom */
   .cal { display: flex; flex-direction: column; }
   .cal-top { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
-  .news-low { flex: 0 0 auto; max-height: 38%; min-height: 0; overflow: hidden;
+  .news-low { flex: 0 0 auto; max-height: 46%; min-height: 0; overflow: hidden;
               margin-top: auto; border-top: 1.5px solid var(--rule);
               padding-top: 8px; }
   .news-low .kicker { font-size: 21px; letter-spacing: 2.5px; padding-bottom: 3px; margin-bottom: 6px; }
@@ -269,13 +269,10 @@
           {% endfor %}{% endfor %}
         </div>
       </div>
-      <h2 id="list-head">{{ 'Tomorrow' if list_day == 'tomorrow' else 'Today' }} · {{ now.strftime('%a') }} {{ now.day }}</h2>
       {% if list_events %}
         {% for e in list_events %}
         <div class="ev"><div class="when">{{ '' if e.all_day else e.time }}</div><div class="what">{{ e.title }}</div></div>
         {% endfor %}
-      {% else %}
-        <p class="calnote">Nothing scheduled</p>
       {% endif %}
       {% if other_line %}
       <div class="tmr">{{ 'Today' if list_day == 'tomorrow' else 'Tomorrow' }}: {% for e in other_line %}<b>{{ e.time }}</b> {{ e.title }}{{ ' · ' if not loop.last }}{% endfor %}</div>
