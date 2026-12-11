@@ -294,6 +294,6 @@ def test_notes_geometry_written(tmp_path):
     assert bar["x"] + bar["w"] >= max(c["x"] + c["w"] for c in chips.values())
     assert bar["y"] <= min(c["y"] for c in chips.values())
     assert bar["y"] + bar["h"] >= max(c["y"] + c["h"] for c in chips.values())
-    # the quadrant is the tall right-edge strip (panel: swapped axis), chips are small
-    assert q["h"] > 600, f"quadrant too small: {q}"
+    # the quadrant is the big writing band (landscape: wide), chips are small
+    assert q["w"] > 600, f"quadrant too small: {q}"
     assert all(c["w"] * c["h"] < q["w"] * q["h"] / 2 for c in chips.values()), chips
