@@ -87,14 +87,15 @@
           line-height: 150px; text-align: left; padding-left: 38px; letter-spacing: 0; }
   #clock span { display: inline-block; width: 1ch; text-align: center; }
 
-  /* main: three columns 580 / 560 / 592, 22 px gaps, 1.5 px rules between */
-  main { flex: 1; display: grid; grid-template-columns: 580px 560px 592px; column-gap: 22px;
-         min-height: 0; padding-top: 24px; }
+  /* main: .main-left (weather + calendar/news) fills everything except the
+     notes strip pinned to the bottom; the strip becomes the displayed right
+     edge */
+  main { flex: 1; display: flex; flex-direction: column; min-height: 0; padding-top: 24px; }
+  .main-left { flex: 1 1 auto; display: flex; min-height: 0; }
   .col { border-right: 1.5px solid var(--rule); padding: 0 22px 0 0; display: flex;
          flex-direction: column; min-height: 0; overflow: hidden; }
-  .col:nth-child(2) { padding-left: 22px; }
-  .col:last-child { border-right: 0; padding: 0 0 0 22px; }
-  .col.notes-col { padding-left: 22px; }
+  .wx { flex: 0 0 610px; }
+  .cal { flex: 1 1 auto; min-width: 0; border-right: 0; padding: 0 0 0 22px; }
   .kicker { font-size: 20px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase;
             color: var(--soft); padding-bottom: 4px; margin-bottom: 6px; border-bottom: 1.5px solid var(--rule); }
 
@@ -139,20 +140,23 @@
               border-top: 1.5px solid var(--rule); padding-top: 8px; }
   .news-low .kicker { font-size: 21px; letter-spacing: 2.5px; padding-bottom: 3px; margin-bottom: 6px; }
   .news-low .hl { font-size: 22px; line-height: 28px; height: 28px; }
-  .notes-col { display: flex; flex-direction: column; justify-content: flex-end; min-height: 0;
-               padding: 0 0 0 22px; }
-  .notesbar { margin-top: auto; padding-top: 10px; display: flex; gap: 12px; align-items: center; }
-  .nchip { border: 1.5px solid var(--ink); border-radius: 8px; padding: 3px 12px;
-           font-size: 21px; font-weight: 600; white-space: nowrap; }
-  .nhint { font-size: 19px; color: var(--faint); }
+  .notes-col { flex: 0 0 270px; min-height: 0; display: flex; flex-direction: column;
+               justify-content: flex-end; border-top: 1.5px solid var(--rule);
+               padding: 0; overflow: hidden; }
+  .notesbar { margin-top: auto; padding: 12px 18px; display: flex; gap: 12px; align-items: center;
+              justify-content: flex-start; flex-wrap: nowrap; }
+  .nchip { border: 1.5px solid var(--ink); border-radius: 8px; padding: 4px 13px;
+           font-size: 22px; font-weight: 600; white-space: nowrap; }
+  .nhint { font-size: 20px; color: var(--faint); padding-left: 4px; }
+  .month { display: block; }
   .month .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
   .month .head .name { font-family: "Fraunces"; font-weight: 700; font-size: 40px; line-height: 1; }
   .month .head .yr { font-size: 24px; color: var(--faint); font-weight: 600; letter-spacing: 2px; }
-  .grid { display: grid; grid-template-columns: repeat(7, 1fr); }
+  .grid { display: grid; grid-template-columns: repeat(7, 1fr); grid-auto-rows: minmax(60px, auto); }
   .grid .wd { font-size: 18px; font-weight: 700; letter-spacing: 2px; text-align: center;
               color: var(--soft); padding-bottom: 6px; border-bottom: 1.5px solid var(--rule); }
-  .cell { height: 90px; border-bottom: 1px solid #c8c8c8; border-right: 1px solid #c8c8c8;
-          padding: 6px 8px; position: relative; overflow: hidden; }
+  .cell { border-bottom: 1px solid #c8c8c8; border-right: 1px solid #c8c8c8;
+          padding: 4px 8px; position: relative; overflow: hidden; min-height: 60px; }
   /* the 7 weekday headers are children 1-7 of .grid, so the first Saturday cell
      is child 14 — every 7th child after that is a row's last column, which
      drops its right border (the SAT header itself is not a .cell, so it is untouched) */
@@ -215,7 +219,7 @@
 
   <main>
   {% if screen == 'lowbattery' %}
-    <div class="col" style="grid-column: 1 / -1; border-right: 0; padding: 0;">
+    <div class="col" style="border-right: 0; padding: 0; flex: 1 1 auto;">
       <div class="plea">
         <svg width="300" height="150" viewBox="0 0 120 60" fill="none" stroke="#000" stroke-width="4" stroke-linejoin="round"><rect x="4" y="6" width="100" height="48" rx="8"/><rect x="106" y="22" width="10" height="16" rx="3" fill="#000"/><rect x="11" y="13" width="{{ [((battery.level if battery else 5) / 100 * 86)|round, 4]|max }}" height="34" rx="3" fill="#000" stroke="none"/><circle cx="45" cy="27" r="2.5" fill="#000"/><circle cx="67" cy="27" r="2.5" fill="#000"/><path d="M44 42c5-5 19-5 24 0" stroke-width="3.5" stroke-linecap="round"/></svg>
         <div class="pct">{{ battery.level if battery else '?' }}%</div>
@@ -224,6 +228,7 @@
       </div>
     </div>
   {% else %}
+    <div class="main-left">
     {#- column 1: weather + daily comic -#}
     <div class="col wx">
     {% if weather %}
@@ -295,9 +300,10 @@
         {% endif %}
       </div>
     </div>
+    </div>
 
-    {#- column 3: notes, write-only -#}
-    <div class="col notes-col" id="notes-col">
+    {#- column 3: the write-only notes strip (displayed right edge) -#}
+    <div class="notes-col" id="notes-col">
       <div class="notesbar" id="notesbar">
         <span class="nchip" id="chip-draw">✎ notes</span>
         <span class="nchip" id="chip-undo">↶ undo</span>
@@ -352,6 +358,9 @@
       for (const f of feeds) {
         const rows = f.querySelectorAll('.hl:not(.none)');
         if (rows.length > 1) { rows[rows.length - 1].remove(); trimmed = true; break; }
+        const kicker = f.querySelector('.kicker');
+        if (kicker) { kicker.remove(); trimmed = true; break; }
+        f.remove(); trimmed = true; break;
       }
       if (!trimmed) break;
     }
