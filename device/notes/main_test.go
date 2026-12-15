@@ -156,8 +156,8 @@ func TestStrokeLifecycle(t *testing.T) {
 	if act != actStrokeStart {
 		t.Fatalf("touch-down inside the quadrant = %v, want actStrokeStart", act)
 	}
-	if startPt.X != 300 || startPt.Y != 200 || startPt.W != 1 {
-		t.Fatalf("stroke start = %v, want (300,200) w=1 (pressure still 0)", startPt)
+	if startPt.X != 300 || startPt.Y != 200 || startPt.W != 2 {
+		t.Fatalf("stroke start = %v, want (300,200) w=2 (quantized width)", startPt)
 	}
 	// With SYN-gated ink the first report IS the first ink point (same
 	// coordinates as the start, since nothing moved yet).
