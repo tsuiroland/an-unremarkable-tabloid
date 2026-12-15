@@ -177,8 +177,8 @@ func TestStrokeLifecycle(t *testing.T) {
 	if pt.X != 250 || pt.Y != 250 {
 		t.Fatalf("move point = (%d,%d), want (250,250)", pt.X, pt.Y)
 	}
-	if pt.W != 2 { // 1 + 3*1024/2047 = 2.5 -> 2 (int truncation)
-		t.Fatalf("pressure width = %d, want 2", pt.W)
+	if pt.W != 3 { // 1024/2047 = 50% >= 35% -> thick bucket
+		t.Fatalf("pressure width = %d, want 3", pt.W)
 	}
 	if act, _ := p.step(ev(evKey, btnTouch, 0)); act != actStrokeEnd {
 		t.Fatalf("lift = %v, want actStrokeEnd", act)
