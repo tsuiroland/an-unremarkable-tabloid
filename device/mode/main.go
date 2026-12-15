@@ -41,6 +41,7 @@ const (
 
 	absMtPositionX = 0x35
 	absMtPositionY = 0x36
+	absMtTrackingID = 0x39
 
 	btnTouch    = 0x14a // 330
 	btnToolPen  = 0x140 // 320, Wacom proximity
@@ -97,10 +98,12 @@ func eventDeviceFrom(listing, want string) string {
 	return ""
 }
 
-// gesture is the long-touch state machine. A touch becomes a pending toggle
-// holdSeconds after BTN_TOUCH down, unless the finger moved more than moveMax
-// raw counts from where it landed, a second finger joined, or the pen came
-// into proximity. Positions set the origin on their first report after down.
+// gesture is the long-touch state machine. The cyttsp5 touch panel is a
+// type-B multitouch device: contacts are tracked by ABS_MT_TRACKING_ID
+// (>= 0 = down, -1 = lift) and it NEVER emits BTN_TOUCH. A hold fires
+// holdSeconds after a single contact lands, unless the finger moved more
+// than moveMax raw counts from where it landed. A second contact cancels.
+// Positions set the origin on their first report after down.
 type gesture struct {
 	holdSeconds float64
 	moveMax     float64
@@ -112,11 +115,10 @@ type gesture struct {
 	haveX    bool      // X origin seen since down
 	haveY    bool      // Y origin seen since down
 	haveOrg  bool      // both origins seen: movement checks active
-	downAt   time.Time // BTN_TOUCH down time
+	downAt   time.Time // tracking-id down time
 	armed    bool      // hold elapsed: the toggle should fire once
 	fired    bool      // already fired for this touch
-	fingers  int       // concurrent touches (BTN_TOUCH downs without ups)
-	penNear  bool      // pen in proximity cancels the gesture
+	contacts int       // concurrent contacts (tracking-id downs without lifts)
 }
 
 func newGesture(hold float64, moveMax float64) *gesture {
@@ -126,24 +128,17 @@ func newGesture(hold float64, moveMax float64) *gesture {
 // step consumes one event and reports whether the gesture completed.
 func (g *gesture) step(ev evdevEvent) bool {
 	switch {
-	case ev.Type == evKey && ev.Code == btnTouch:
-		if ev.Value == 1 {
-			g.fingers++
-			if g.fingers > 1 || g.penNear {
-				g.cancel()
+	case ev.Type == evAbs && ev.Code == absMtTrackingID:
+		if ev.Value >= 0 {
+			g.contacts++
+			if g.contacts > 1 {
+				g.cancel() // a second finger: not a hold
 				return false
 			}
 			g.started, g.haveOrg, g.downAt, g.armed, g.fired = true, false, g.now(), false, false
 			return false
 		}
-		g.cancel() // finger lifted (or second-finger bookkeeping drained)
-		return false
-
-	case ev.Type == evKey && ev.Code == btnToolPen:
-		g.penNear = ev.Value != 0
-		if g.penNear {
-			g.started, g.armed = false, false
-		}
+		g.cancel() // finger lifted
 		return false
 
 	case ev.Type == evAbs && ev.Code == absMtPositionX:
@@ -169,7 +164,7 @@ func (g *gesture) step(ev evdevEvent) bool {
 		return g.moved(float64(ev.Value)-g.originX, float64(ev.Value)-g.originY)
 
 	case ev.Type == evSyn && ev.Code == synReport:
-		if g.started && !g.armed && !g.fired && !g.penNear && g.haveOrg &&
+		if g.started && !g.armed && !g.fired && g.haveOrg &&
 			g.now().Sub(g.downAt).Seconds() >= g.holdSeconds {
 			g.armed, g.fired = true, true
 			return true
@@ -180,7 +175,7 @@ func (g *gesture) step(ev evdevEvent) bool {
 }
 
 func (g *gesture) cancel() {
-	g.started, g.haveOrg, g.armed, g.fired, g.fingers = false, false, false, false, 0
+	g.started, g.haveOrg, g.armed, g.fired, g.contacts = false, false, false, false, 0
 	g.haveX, g.haveY = false, false
 }
 

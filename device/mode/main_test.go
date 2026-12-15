@@ -56,7 +56,7 @@ func TestHoldStillFires(t *testing.T) {
 	g.now = func() time.Time { return now }
 
 	// Down at origin, one position report each axis, then SYN frames.
-	g.step(ev(evKey, btnTouch, 1))
+	g.step(ev(evAbs, absMtTrackingID, 7))
 	g.step(ev(evAbs, absMtPositionX, 500))
 	g.step(ev(evAbs, absMtPositionY, 300))
 	if g.step(ev(evSyn, synReport, 0)) {
@@ -76,14 +76,14 @@ func TestShortTouchDoesNotFire(t *testing.T) {
 	now := time.Unix(1000, 0)
 	g := newGesture(1.5, 250)
 	g.now = func() time.Time { return now }
-	g.step(ev(evKey, btnTouch, 1))
+	g.step(ev(evAbs, absMtTrackingID, 7))
 	g.step(ev(evAbs, absMtPositionX, 500))
 	g.step(ev(evAbs, absMtPositionY, 300))
 	now = now.Add(700 * time.Millisecond)
 	if g.step(ev(evSyn, synReport, 0)) {
 		t.Fatal("0.7 s must not fire")
 	}
-	g.step(ev(evKey, btnTouch, 0))
+	g.step(ev(evAbs, absMtTrackingID, -1))
 	now = now.Add(5 * time.Second)
 	if g.step(ev(evSyn, synReport, 0)) {
 		t.Fatal("a released touch must never fire")
@@ -94,7 +94,7 @@ func TestMovementCancels(t *testing.T) {
 	now := time.Unix(1000, 0)
 	g := newGesture(1.5, 250)
 	g.now = func() time.Time { return now }
-	g.step(ev(evKey, btnTouch, 1))
+	g.step(ev(evAbs, absMtTrackingID, 7))
 	g.step(ev(evAbs, absMtPositionX, 500))
 	g.step(ev(evAbs, absMtPositionY, 300))
 	// Slide 400 counts along X: way past the 250 budget.
@@ -109,37 +109,38 @@ func TestSecondFingerCancels(t *testing.T) {
 	now := time.Unix(1000, 0)
 	g := newGesture(1.5, 250)
 	g.now = func() time.Time { return now }
-	g.step(ev(evKey, btnTouch, 1))
+	g.step(ev(evAbs, absMtTrackingID, 7))
 	g.step(ev(evAbs, absMtPositionX, 500))
 	g.step(ev(evAbs, absMtPositionY, 300))
-	g.step(ev(evKey, btnTouch, 1)) // second finger
+	g.step(ev(evAbs, absMtTrackingID, 7)) // second finger
 	now = now.Add(1600 * time.Millisecond)
 	if g.step(ev(evSyn, synReport, 0)) {
 		t.Fatal("two fingers must not fire")
 	}
 }
 
-func TestPenProximityCancels(t *testing.T) {
+func TestSecondContactCancels(t *testing.T) {
 	now := time.Unix(1000, 0)
 	g := newGesture(1.5, 250)
 	g.now = func() time.Time { return now }
-	g.step(ev(evKey, btnTouch, 1))
-	g.step(ev(evKey, btnToolPen, 1)) // the pen is near: the user is writing
+	g.step(ev(evAbs, absMtTrackingID, 7))
 	g.step(ev(evAbs, absMtPositionX, 500))
 	g.step(ev(evAbs, absMtPositionY, 300))
+	now = now.Add(1600 * time.Millisecond)
+	fired1 := g.step(ev(evSyn, synReport, 0))
+	if !fired1 {
+		t.Fatal("single-finger hold must fire")
+	}
+	// A second finger lands: the pending hold is cancelled and must not fire.
+	g.cancel()
+	g.started = false
+	g.step(ev(evAbs, absMtTrackingID, 7))
+	g.step(ev(evAbs, absMtTrackingID, 9)) // second contact
+	g.step(ev(evAbs, absMtPositionX, 505))
+	g.step(ev(evAbs, absMtPositionY, 305))
 	now = now.Add(1600 * time.Millisecond)
 	if g.step(ev(evSyn, synReport, 0)) {
-		t.Fatal("a pending gesture with the pen near must not fire")
-	}
-	// Pen away again: a NEW touch can fire.
-	g.step(ev(evKey, btnTouch, 0))
-	g.step(ev(evKey, btnToolPen, 0))
-	g.step(ev(evKey, btnTouch, 1))
-	g.step(ev(evAbs, absMtPositionX, 500))
-	g.step(ev(evAbs, absMtPositionY, 300))
-	now = now.Add(1600 * time.Millisecond)
-	if !g.step(ev(evSyn, synReport, 0)) {
-		t.Fatal("a clean touch after the pen left must fire")
+		t.Fatal("two-finger touch must not fire")
 	}
 }
 
