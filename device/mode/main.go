@@ -327,7 +327,6 @@ func main() {
 	}
 
 	touch := eventDevice("/proc/bus/input/devices", "cyttsp5")
-	pen := eventDevice("/proc/bus/input/devices", "Wacom")
 	if touch == "" {
 		log.Fatal("mode: no touchscreen (cyttsp5) in /proc/bus/input/devices")
 	}
@@ -336,32 +335,17 @@ func main() {
 		log.Fatalf("mode: cannot open %s: %v", touch, err)
 	}
 	defer tf.Close()
-	var pf *os.File
-	if pen != "" {
-		p, err := os.Open(pen)
-		if err == nil {
-			pf = p
-			defer pf.Close()
-		} else {
-			log.Printf("mode: pen guard unavailable (%v); gesturing while writing may toggle", err)
-		}
-	}
-	log.Printf("mode: watching %s (pen guard: %v), hold %.1fs", touch, pf != nil, *hold)
+	// NO PEN WATCHER: the notes daemon owns the Wacom device, and two
+	// concurrent readers split the event stream randomly — the guard then
+	// misses BTN_TOOL_PEN releases (stuck penNear: finger gestures never
+	// fire) while the notes daemon loses half its stroke samples. The rM1
+	// hardware already guards us: the pen disables the capacitive touch
+	// panel while in proximity, so a finger hold cannot happen mid-stroke.
+	log.Printf("mode: watching %s, hold %.1fs (no pen guard: notes owns event0)", touch, *hold)
 
 	g := newGesture(*hold, *moveMax)
 	events := make(chan evdevEvent, 32)
 	go readEvents(tf, events, "touch")
-	if pf != nil {
-		penEvents := make(chan evdevEvent, 8)
-		go readEvents(pf, penEvents, "pen")
-		// The pen stream only ever cancels a pending gesture; feed both into
-		// the same state machine.
-		go func() {
-			for ev := range penEvents {
-				events <- ev
-			}
-		}()
-	}
 
 	for ev := range events {
 		if g.step(ev) {
