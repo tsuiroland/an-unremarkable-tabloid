@@ -13,6 +13,7 @@ import (
 const (
 	fbiogetVScreeninfo = 0x4600
 	fbiogetFScreeninfo = 0x4602
+	fbiopanDisplay     = 0x4606
 
 	// _IOW('F', 0x2E, struct mxcfb_update_data) with sizeof == 72 on ARM32.
 	mxcfbSendUpdate = 0x4048462E
@@ -83,7 +84,30 @@ func Open(path string) (*FB, error) {
 		f.Close()
 		return nil, err
 	}
+	// XOCHITL'S PINCH-ZOOM PANS THE PANEL TO A SECOND BUFFER (yoffset=1872)
+	// AND THE PAN OUTLIVES XOCHITL: pushes then paint one buffer while the
+	// panel displays the other, and daemons scatter writes across both.
+	// Reset the pan to the first buffer on every open so show/daemon/push
+	// all agree again. Best effort: keep going on whatever the driver says.
+	if s.Yoffset != 0 {
+		if err := fbiopan(f, 0); err == nil {
+			if s2, err := readScreen(f); err == nil {
+				s = s2
+			}
+		}
+	}
 	return &FB{f: f, screen: s}, nil
+}
+
+// fbiopan sets the display pan offset (yoffset) via FBIOPAN_DISPLAY, reusing
+// FBIOGET_VSCREENINFO's raw struct layout.
+func fbiopan(f *os.File, yoffset uint32) error {
+	var v [varScreeninfoSize]byte
+	if err := ioctl(f.Fd(), fbiogetVScreeninfo, unsafe.Pointer(&v[0])); err != nil {
+		return err
+	}
+	binary.LittleEndian.PutUint32(v[20:], yoffset) // yoffset, same offset readScreen uses
+	return ioctl(f.Fd(), fbiopanDisplay, unsafe.Pointer(&v[0]))
 }
 
 func (fb *FB) Close() {

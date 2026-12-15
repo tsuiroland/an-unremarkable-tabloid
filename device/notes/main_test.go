@@ -159,16 +159,23 @@ func TestStrokeLifecycle(t *testing.T) {
 	if startPt.X != 300 || startPt.Y != 200 || startPt.W != 1 {
 		t.Fatalf("stroke start = %v, want (300,200) w=1 (pressure still 0)", startPt)
 	}
-	if act, _ := p.step(ev(evSyn, synReport, 0)); act != actNone {
-		t.Fatalf("syn after the start = %v, want actNone", act)
+	// With SYN-gated ink the first report IS the first ink point (same
+	// coordinates as the start, since nothing moved yet).
+	if act, _ := p.step(ev(evSyn, synReport, 0)); act != actStrokeMove {
+		t.Fatalf("syn after the start = %v, want actStrokeMove", act)
 	}
 	p.step(ev(evAbs, absPressure, 1024)) // mid-stroke pressure change
-	act, pt := p.step(ev(evAbs, absX, 500))
-	if act != actStrokeMove {
-		t.Fatalf("move while stroking = %v, want actStrokeMove", act)
+	p.step(ev(evAbs, absX, 500))         // raw X only — no move yet (Y still stale)
+	if act, _ := p.step(ev(evAbs, absY, 500)); act != actNone {
+		t.Fatalf("abs event while stroking = %v, want none (moves wait for SYN)", act)
 	}
-	if pt.X != 300 || pt.Y != 250 { // raw X 500 -> panel Y 250; raw Y 600 -> panel X 300
-		t.Fatalf("move point = (%d,%d), want (300,250)", pt.X, pt.Y)
+	// One complete sample (SYN) = one ink point: raw (500,500) -> (250,250).
+	act, pt := p.step(ev(evSyn, synReport, 0))
+	if act != actStrokeMove {
+		t.Fatalf("SYN while stroking = %v, want actStrokeMove", act)
+	}
+	if pt.X != 250 || pt.Y != 250 {
+		t.Fatalf("move point = (%d,%d), want (250,250)", pt.X, pt.Y)
 	}
 	if pt.W != 2 { // 1 + 3*1024/2047 = 2.5 -> 2 (int truncation)
 		t.Fatalf("pressure width = %d, want 2", pt.W)
@@ -199,7 +206,8 @@ func TestSecondTapWhileStrokingIsIgnored(t *testing.T) {
 	p.step(ev(evAbs, absY, 600))
 	p.step(ev(evKey, btnToolPen, 1))
 	p.step(ev(evKey, btnTouch, 1))
-	act, pt := p.step(ev(evAbs, absX, 60)) // move over the undo chip while the tip is down
+	p.step(ev(evAbs, absX, 60)) // move over the undo chip while the tip is down
+	act, pt := p.step(ev(evSyn, synReport, 0)) // the complete sample (raw (60,600))
 	if act != actStrokeMove {
 		t.Fatalf("mid-stroke move = %v, want actStrokeMove", act)
 	}
@@ -207,9 +215,10 @@ func TestSecondTapWhileStrokingIsIgnored(t *testing.T) {
 	if pt.X != 300 || pt.Y != 30 { // raw (60,600) -> panel (300,30)
 		t.Fatalf("move point = (%d,%d), want (300,30)", pt.X, pt.Y)
 	}
-	act, _ = p.step(ev(evAbs, absY, 880))
+	p.step(ev(evAbs, absY, 880))
+	act, _ = p.step(ev(evSyn, synReport, 0)) // the next complete sample
 	if act != actStrokeMove {
-		t.Fatalf("second axis mid-stroke = %v, want actStrokeMove", act)
+		t.Fatalf("second sample mid-stroke = %v, want actStrokeMove", act)
 	}
 }
 

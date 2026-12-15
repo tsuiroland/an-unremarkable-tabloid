@@ -276,12 +276,17 @@ func (p *penState) step(ev evdevEvent) (action, point) {
 			} else {
 				p.y = int(ev.Value)
 			}
-			if p.stroking && p.touching {
-				px, py := p.panel()
-				return actStrokeMove, point{X: px, Y: py, W: p.penWidth()}
-			}
+			// NO ink emission here: X and Y arrive as separate events, and
+			// emitting on each pairs the fresh axis with the other's stale
+			// value — the saved strokes staircase into zigzags instead of
+			// handwriting. One complete pen sample = one SYN report.
 		case absPressure:
 			p.pressure = ev.Value
+		}
+	case evSyn:
+		if ev.Code == synReport && p.stroking && p.touching {
+			px, py := p.panel()
+			return actStrokeMove, point{X: px, Y: py, W: p.penWidth()}
 		}
 	}
 	return actNone, point{}
@@ -399,7 +404,9 @@ func (pt *painter) flush(minInterval time.Duration) error {
 	if err := pt.fb.Update(epdc.Rect{
 		Top: uint32(r.Min.Y), Left: uint32(r.Min.X),
 		Width: uint32(r.Dx()), Height: uint32(r.Dy()),
-	}, epdc.WaveDU, epdc.ModePartial); err != nil {
+		// A2 (fast black/white) — ink dots are pure black on white, so the
+		// fastest waveform applies and keeps the trail behind the pen short.
+	}, epdc.WaveA2, epdc.ModePartial); err != nil {
 		return err
 	}
 	pt.pending = image.Rectangle{}
