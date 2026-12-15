@@ -174,10 +174,14 @@ type penState struct {
 	Quad     rect
 	Chips    map[string]rect
 	NotesBar rect
-	// The rM1 glass reports a swapped raw frame: raw X spans the panel's
-	// HEIGHT (spike 2026-12-09: max 20967) and raw Y its WIDTH (max 15725),
-	// so ScalePX converts raw Y -> panel X and ScalePY raw X -> panel Y.
-	ScalePX, ScalePY float64
+	// The rM1 glass needs a crop+flip per the 2026-12-15 corner-tap
+	// calibration: the visible screen is only a sub-rectangle of the raw
+	// glass (raw X ~13750..20250, raw Y ~3100..14050), the raw frame is
+	// swapped (raw Y runs the panel's X, raw X its Y) AND mirrored on both
+	// axes (physical top-left of the glass reads raw (20148, 3291)).
+	// panel X = (raw Y − OffPX) × ScalePX, panel Y = (raw X − OffPY) × ScalePY.
+	OffPX, ScalePX float64
+	OffPY, ScalePY float64
 	MaxPressure      int32
 	Writing          bool // note mode on: the quadrant is a writing surface
 
@@ -193,7 +197,7 @@ type penState struct {
 var chipOrder = []string{"clear", "undo", "draw"}
 
 func (p *penState) panel() (int, int) {
-	return int(float64(p.y) * p.ScalePX), int(float64(p.x) * p.ScalePY)
+	return int((float64(p.y) - p.OffPX) * p.ScalePX), int((float64(p.x) - p.OffPY) * p.ScalePY)
 }
 
 // action is what the painter should do for an event.
@@ -716,18 +720,23 @@ func main() {
 	}
 	defer fb.Close()
 
-	// Digitizer axis ranges: the raw frame is swapped relative to the panel
-	// (spike 2026-12-09: X max 20967 spans the 1872 px side, Y max 15725 the
-	// 1404 px side), so raw Y scales to panel X and raw X to panel Y. If the
-	// ioctl is unavailable, fall back to 1:1.
+	// Digitizer calibration (corner-tap fit 2026-12-15): the visible screen
+	// spans raw X 13750..20250 and raw Y 3100..14050 — NOT the glass extremes
+	// the ioctl reports (0..20967 / 0..15725). Both axes are mirrored: panel X
+	// runs (raw Y − 3100) × Xres/10950, panel Y runs (raw X − 13750) ×
+	// Yres/6500. See the penState comment for the corner evidence.
+	const (
+		rawYOff, rawYSpan = 3100.0, 10950.0 // raw Y window -> panel X
+		rawXOff, rawXSpan = 13750.0, 6500.0 // raw X window -> panel Y
+	)
 	scalePX, scalePY := 1.0, 1.0
 	maxPressure := int32(0)
 	if f, err := os.Open(dev); err == nil {
-		if ai, err := ioctlAbs(f.Fd(), absX); err == nil && ai.Maximum > 0 {
-			scalePY = float64(fb.Info().Yres) / float64(ai.Maximum)
+		if info := fb.Info(); info.Xres > 0 {
+			scalePX = float64(info.Xres) / rawYSpan
 		}
-		if ai, err := ioctlAbs(f.Fd(), absY); err == nil && ai.Maximum > 0 {
-			scalePX = float64(fb.Info().Xres) / float64(ai.Maximum)
+		if info := fb.Info(); info.Yres > 0 {
+			scalePY = float64(info.Yres) / rawXSpan
 		}
 		if ai, err := ioctlAbs(f.Fd(), absPressure); err == nil {
 			maxPressure = ai.Maximum
@@ -756,7 +765,7 @@ func main() {
 
 	pen := &penState{
 		Quad: geom.Quadrant, Chips: geom.Chips, NotesBar: geom.NotesBar,
-		ScalePX: scalePX, ScalePY: scalePY,
+		OffPX: rawYOff, ScalePX: scalePX, OffPY: rawXOff, ScalePY: scalePY,
 		MaxPressure: maxPressure, Writing: false,
 	}
 
@@ -765,8 +774,8 @@ func main() {
 		log.Fatalf("notes: cannot open %s: %v", dev, err)
 	}
 	defer inf.Close()
-	log.Printf("notes: watching %s (scale %.4f x %.4f, max pressure %d), quadrant %+v, %d strokes on disk",
-		dev, scalePX, scalePY, maxPressure, geom.Quadrant, len(d.strokes))
+	log.Printf("notes: watching %s (map Y%d+%d*%.4f -> X, X%d+%d*%.4f -> Y, max pressure %d), quadrant %+v, %d strokes on disk",
+		dev, int(rawYOff), int(rawYSpan), scalePX, int(rawXOff), int(rawXSpan), scalePY, maxPressure, geom.Quadrant, len(d.strokes))
 
 	events := make(chan evdevEvent, 64)
 	go func() {

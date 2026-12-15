@@ -18,9 +18,78 @@ func testPen() *penState {
 			"undo":  {X: 140, Y: 420, W: 60, H: 40},
 			"clear": {X: 220, Y: 420, W: 60, H: 40},
 		},
-		ScalePX: 0.5, ScalePY: 0.5, // raw Y -> panel X, raw X -> panel Y (swapped frame)
+		ScalePX: 0.5, ScalePY: 0.5, // raw Y -> panel X, raw X -> panel Y (swapped frame; zero offsets in unit tests)
 		MaxPressure: 2047,
 		Writing:     true,
+	}
+}
+
+// TestCornerCalibrationMapping locks in the 2026-12-15 corner-tap fit the
+// daemon uses on real hardware (see the penState comment): panel X =
+// (raw Y − 3100) × 1404/10950, panel Y = (raw X − 13750) × 1872/6500. The
+// four physical corner taps recorded on the tablet must land at the four
+// panel corners.
+func TestCornerCalibrationMapping(t *testing.T) {
+	p := &penState{
+		OffPX: 3100.0, ScalePX: 1404.0 / 10950.0,
+		OffPY: 13750.0, ScalePY: 1872.0 / 6500.0,
+		MaxPressure: 4095,
+	}
+	for _, tc := range []struct {
+		name       string
+		rawX, rawY int
+		wantX      int
+		wantY      int
+	}{
+		{"top-left", 20148, 3291, 24, 1842},
+		{"top-right", 13973, 3255, 19, 64},
+		{"bottom-left", 19982, 14017, 1399, 1794},
+		{"bottom-right", 13876, 13742, 1364, 36},
+	} {
+		p.x, p.y = tc.rawX, tc.rawY
+		px, py := p.panel()
+		if px != tc.wantX || py != tc.wantY {
+			t.Errorf("%s: raw (%d,%d) -> panel (%d,%d), want (%d,%d)",
+				tc.name, tc.rawX, tc.rawY, px, py, tc.wantX, tc.wantY)
+		}
+	}
+}
+
+// TestRealGeometryChipTap replays the failure the user hit: tapping the
+// ✎ notes chip on the tablet (real pushed geometry + real calibration) must
+// resolve to actToggleNotes, and a pen-down in the middle of the quadrant
+// must start a stroke.
+func TestRealGeometryChipTap(t *testing.T) {
+	p := &penState{
+		Quad: rect{X: 252, Y: 48, W: 982, H: 592},
+		Chips: map[string]rect{
+			"draw":  {X: 1250, Y: 508, W: 34, H: 110},
+			"undo":  {X: 1250, Y: 399, W: 34, H: 97},
+			"clear": {X: 1250, Y: 292, W: 34, H: 95},
+		},
+		OffPX: 3100.0, ScalePX: 1404.0 / 10950.0,
+		OffPY: 13750.0, ScalePY: 1872.0 / 6500.0,
+		MaxPressure: 4095,
+		Writing:     false,
+	}
+	// The ✎ draw chip sits at panel (1250..1284, 508..618); its raw tap is
+	// (rawX 15694, rawY 12983).
+	p.step(ev(evAbs, absX, 15694))
+	p.step(ev(evAbs, absY, 12983))
+	p.step(ev(evKey, btnToolPen, 1))
+	if act, _ := p.step(ev(evKey, btnTouch, 1)); act != actToggleNotes {
+		t.Fatalf("chip tap = %v, want actToggleNotes", act)
+	}
+	// Center of the quadrant: panel (743,344) = raw (14944, 8895).
+	p2 := *p
+	p2.x, p2.y = 14944, 8895
+	p2.step(ev(evKey, btnToolPen, 1))
+	act, pt := p2.step(ev(evKey, btnTouch, 1))
+	if act != actStrokeStart {
+		t.Fatalf("quadrant touch = %v, want actStrokeStart", act)
+	}
+	if pt.X != 743 || pt.Y != 343 {
+		t.Fatalf("start point = (%d,%d), want (743,343)", pt.X, pt.Y)
 	}
 }
 
