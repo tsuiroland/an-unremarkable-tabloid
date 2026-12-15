@@ -30,7 +30,6 @@ const (
 	ModeFull    = 1
 
 	tempUseAmbient = 0x1000
-	updateMarker   = 0x7d45
 
 	varScreeninfoSize = 160
 	fixScreeninfoSize = 68
@@ -68,6 +67,10 @@ type updateMarkerData struct {
 type FB struct {
 	f      *os.File
 	screen Screen
+	// marker cycles per update so the completion wait actually blocks on
+	// THIS update: with a fixed marker the EPDC reports a collision and the
+	// wait returns immediately, flooding the panel queue during fast ink.
+	marker uint32
 }
 
 func Open(path string) (*FB, error) {
@@ -140,6 +143,14 @@ func (fb *FB) WriteRect(g *image.Gray, top, left int) error {
 }
 
 func (fb *FB) Update(r Rect, waveform, mode uint32) error {
+	if fb.marker == 0 {
+		fb.marker = 1
+	}
+	m := fb.marker
+	fb.marker++
+	if fb.marker == 0 {
+		fb.marker = 1
+	}
 	upd := updateData{
 		UpdateRegion: mxcfbRect{
 			Top:    r.Top,
@@ -149,17 +160,17 @@ func (fb *FB) Update(r Rect, waveform, mode uint32) error {
 		},
 		WaveformMode: waveform,
 		UpdateMode:   mode,
-		UpdateMarker: updateMarker,
+		UpdateMarker: m,
 		Temp:         tempUseAmbient,
 	}
 	if err := ioctl(fb.f.Fd(), mxcfbSendUpdate, unsafe.Pointer(&upd)); err != nil {
 		return fmt.Errorf("MXCFB_SEND_UPDATE: %w", err)
 	}
-	wait := updateMarkerData{Marker: updateMarker}
+	wait := updateMarkerData{Marker: m}
 	// The wait's own error is ignored on purpose (as tabloid-show always has):
-	// the update was already sent, the EPDC reports marker collisions here
-	// while the frame still completes, and the daemon re-blits the whole rect
-	// at the next tick anyway.
+	// transient marker/collision reports must not kill the daemon. With a
+	// per-update marker the wait still blocks until THIS frame completes,
+	// pacing ink updates to the panel instead of flooding its queue.
 	_ = ioctl(fb.f.Fd(), mxcfbWaitForUpdateComplete, unsafe.Pointer(&wait))
 	return nil
 }
