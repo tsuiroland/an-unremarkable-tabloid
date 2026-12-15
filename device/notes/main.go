@@ -179,11 +179,13 @@ type penState struct {
 	// glass (raw X ~13750..20250, raw Y ~3100..14050), the raw frame is
 	// swapped (raw Y runs the panel's X, raw X its Y) AND mirrored on both
 	// axes (physical top-left of the glass reads raw (20148, 3291)).
-	// X2-stroke fit 2026-12-15 REVERSED that: axes are NOT swapped and NOT
-	// mirrored — fbX runs with raw X, fbY with raw Y; the ioctl ranges cover
-	// the whole glass, the screen is the sub-window given by the offsets.
-	// panel X = (raw X − OffPX) × ScalePX, panel Y = (raw Y − OffPY) × ScalePY.
-	// OffPX/ScalePX/OffPY/ScalePY come from the 2026-12-15 X2-stroke fit.
+	// CONFIRMED & REFINED 2026-12-15 by tapping the dashboard's own chips and
+	// strip border (static, exactly-known fb geometry): fbX = k·rawY (no
+	// flip), fbY = k·(Xmax − rawX) — mirrored, full-range, NO crop; k is the
+	// ioctl scale 1404/15725 = 1872/20967 ≈ 0.08925. Offsets from a 5-point
+	// LSQ on the chip/border taps.
+	// panel X = (raw Y − OffPX) × ScalePX, panel Y = (raw X − OffPY) × ScalePY.
+	// OffPY/ScalePY carry the fbY mirror (ScalePY < 0).
 	OffPX, ScalePX float64
 	OffPY, ScalePY float64
 	MaxPressure      int32
@@ -201,7 +203,7 @@ type penState struct {
 var chipOrder = []string{"clear", "undo", "draw"}
 
 func (p *penState) panel() (int, int) {
-	return int((float64(p.x) - p.OffPX) * p.ScalePX), int((float64(p.y) - p.OffPY) * p.ScalePY)
+	return int((float64(p.y) - p.OffPX) * p.ScalePX), int((float64(p.x) - p.OffPY) * p.ScalePY)
 }
 
 // action is what the painter should do for an event.
@@ -724,17 +726,16 @@ func main() {
 	}
 	defer fb.Close()
 
-	// Digitizer calibration (X2-stroke fit 2026-12-15): fbX runs with raw X
-	// and fbY with raw Y (no swap, no mirror). The ioctl ranges cover the
-	// whole glass; the screen is the sub-window raw X 552..19615, raw Y
-	// −3121..16563 (top/bottom extrapolated — raw Y never reported ≤ 0 in
-	// practice). Slopes/offsets from the two full-screen X strokes diffed
-	// against the framebuffer (fb_sheet → fb_x4), LSQ over 4 endpoints.
+	// Digitizer calibration (dashboard-tap fit 2026-12-15): fbX runs with raw
+	// Y (no flip) and fbY is MIRRORED against raw X: fbY = k·(Xmax − rawX).
+	// No crop — the scales are exactly the ioctl geometry 1404/15725 =
+	// 1872/20967 ≈ 0.08925; only the small offsets were fitted (5-point LSQ
+	// on the dashboard's chips + strip border taps, residuals ≤ 18px).
 	const (
-		mapScalePX = 0.07374 // fbX per raw X unit
-		mapOffPX   = 552.0   // fbX = mapScalePX × (rawX − mapOffPX)
-		mapScalePY = 0.09503 // fbY per raw Y unit
-		mapOffPY   = -3121.0 // fbY = mapScalePY × (rawY − mapOffPY)
+		mapScalePX = 0.08925 // fbX per raw Y unit (= 1404/15725)
+		mapOffPX   = -34.0   // fbX = mapScalePX × (rawY − mapOffPX)
+		mapScalePY = -0.08925 // fbY per raw X unit, MIRRORED (= -1872/20967)
+		mapOffPY   = 20977.0  // fbY = mapScalePY × (rawX − mapOffPY)
 	)
 	scalePX, scalePY := mapScalePX, mapScalePY
 	maxPressure := int32(0)
@@ -775,7 +776,7 @@ func main() {
 		log.Fatalf("notes: cannot open %s: %v", dev, err)
 	}
 	defer inf.Close()
-	log.Printf("notes: watching %s (map X=%.5f*(rawX-%.0f) Y=%.5f*(rawY%+.0f), max pressure %d), quadrant %+v, %d strokes on disk",
+	log.Printf("notes: watching %s (map X=%.5f*(rawY%+.0f) Y=%.5f*(rawX-%.0f), max pressure %d), quadrant %+v, %d strokes on disk",
 		dev, scalePX, mapOffPX, scalePY, mapOffPY, maxPressure, geom.Quadrant, len(d.strokes))
 
 	events := make(chan evdevEvent, 64)
