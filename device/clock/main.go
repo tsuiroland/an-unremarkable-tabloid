@@ -619,6 +619,28 @@ func sleepContext(ctx context.Context, d time.Duration) bool {
 	}
 }
 
+// runStatusOnce draws one status word and exits — the sleep loop calls it
+// with "sleeping" right before suspending, so the footer never claims the
+// tablet is awake while it sleeps (e-ink keeps showing the last frame).
+func runStatusOnce(dir, fbPath, powerPath, word string) int {
+	d := &daemon{dir: dir, fbPath: fbPath, powerPath: powerPath}
+	fb, err := epdc.Open(fbPath)
+	if err != nil {
+		log.Printf("status %q: open %s: %v", word, fbPath, err)
+		return 1
+	}
+	defer fb.Close()
+	d.fb = fb
+	d.reload()
+	if isZeroCfg(d.cfg) {
+		log.Printf("status %q: no clock configuration", word)
+		return 1
+	}
+	d.statusWord = "" // force the draw even if it equals the default
+	d.setStatus(word)
+	return 0
+}
+
 func (d *daemon) run(once bool) int {
 	fb, err := epdc.Open(d.fbPath)
 	if err != nil {
@@ -655,10 +677,14 @@ func main() {
 	spike := flag.Bool("spike", false, "run the waveform timing spike and exit")
 	clean := flag.Duration("clean", 15*time.Minute, "interval between regional GC16 cleans")
 	power := flag.String("power", defaultPowerPath, "power supply status file")
+	status := flag.String("status", "", "draw this status word (awake|sleeping) once and exit — the sleep loop uses it so the footer never says awake while the tablet suspends")
 	flag.Parse()
 	log.SetFlags(log.LstdFlags)
 	if *spike {
 		os.Exit(runSpike(*fbPath))
+	}
+	if *status != "" {
+		os.Exit(runStatusOnce(*dir, *fbPath, *power, *status))
 	}
 	d := &daemon{
 		dir:       *dir,

@@ -261,6 +261,10 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
                     b = page.locator(f"#chip-{name}").bounding_box()
                     if b:
                         chips[name] = [b["x"], b["y"], b["width"], b["height"]]
+                # the footer refresh button joins the same tap-chip mechanism
+                b = page.locator("#btn-refresh").bounding_box()
+                if b:
+                    chips["refresh"] = [b["x"], b["y"], b["width"], b["height"]]
                 geom["notes_chips_page"] = chips
         geom["ink"] = page.evaluate("""() => document.fonts.ready.then(() => {
             const c = document.createElement('canvas').getContext('2d');

@@ -144,6 +144,8 @@
   .notesbar { margin-top: auto; padding-top: 10px; display: flex; gap: 12px; align-items: center; }
   .nchip { border: 1.5px solid var(--ink); border-radius: 8px; padding: 3px 12px;
            font-size: 21px; font-weight: 600; white-space: nowrap; }
+  .fbtn { border: 1.5px solid var(--faint); border-radius: 6px; padding: 1px 8px;
+          font-weight: 600; }
   .nhint { font-size: 19px; color: var(--faint); }
   .month .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
   .month .head .name { font-family: "Fraunces"; font-weight: 700; font-size: 40px; line-height: 1; }
@@ -311,7 +313,7 @@
 
   <footer>
     <span>Updated {{ updated }}{% if battery %} · <span id="power-phrase">{{ 'USB power, clock ticking' if battery.charging else ('battery, clock ticking' if cfg.clock.tick_on_battery else 'battery, deep sleep') }}</span><span id="status"></span>{% endif %}{% for p in problems %} · <span class="warn">{{ p }}</span>{% endfor %}</span>
-    <span>{% if battery %}Tablet {{ battery.level }} %{% endif %}{% if wifi %} · {{ wifi_icon(wifi) }}{% endif %}{% if battery or wifi %} · {% endif %}reMarkable 1</span>
+    <span>{% if battery %}Tablet {{ battery.level }} %{% endif %}{% if wifi %} · {{ wifi_icon(wifi) }}{% endif %}{% if battery or wifi %} · {% endif %}reMarkable 1 · <span class="fbtn" id="btn-refresh">⟳ refresh</span></span>
   </footer>
 </div>
 <script>

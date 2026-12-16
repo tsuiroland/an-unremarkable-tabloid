@@ -209,7 +209,7 @@ type penState struct {
 
 // chipOrder is deterministic: the narrower, destructive chips win before the
 // broad toggle zones (draw chip, notes-bar strip).
-var chipOrder = []string{"clear", "undo", "erase", "draw"}
+var chipOrder = []string{"refresh", "clear", "undo", "erase", "draw"}
 
 func (p *penState) panel() (int, int) {
 	return int((float64(p.y) - p.OffPX) * p.ScalePX), int((float64(p.x) - p.OffPY) * p.ScalePY)
@@ -224,6 +224,7 @@ const (
 	actUndo
 	actClear
 	actToggleErase
+	actRefresh
 	actStrokeStart
 	actStrokeMove
 	actStrokeEnd
@@ -261,6 +262,8 @@ func (p *penState) step(ev evdevEvent) (action, point) {
 							act = actClear
 						} else if name == "erase" {
 							act = actToggleErase
+						} else if name == "refresh" {
+							act = actRefresh
 						}
 						p.touching = false // a tap, not a stroke
 						return act, point{X: px, Y: py}
@@ -360,6 +363,9 @@ type painter struct {
 	// leaving note mode restores THIS (the old fb save/restore re-saved
 	// its own corrupted output and turned the strip permanently black).
 	pristineQuad *image.Gray
+	// pageImg is the whole pushed page, decoded: the ⌧ refresh button
+	// repaints from it (a full GC16 that clears e-ink ghosting).
+	pageImg *image.Gray
 
 	// mu guards buf/pending/lastFl: ink dots are painted on the event
 	// goroutine while a dedicated flusher goroutine writes buf to the panel,
@@ -578,12 +584,18 @@ func (pt *painter) snapshotPage(chips map[string]rect, quad rect, pngPath string
 		return
 	}
 	b := img.Bounds()
+	full := image.NewGray(b)
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			full.SetGray(x, y, color.GrayModel.Convert(img.At(x, y)).(color.Gray))
+		}
+	}
 	crop := func(r rect) *image.Gray {
 		g := image.NewGray(image.Rect(r.X, r.Y, r.X+r.W, r.Y+r.H))
 		for y := r.Y; y < r.Y+r.H; y++ {
 			for x := r.X; x < r.X+r.W; x++ {
 				if image.Pt(x, y).In(b) {
-					g.SetGray(x, y, color.GrayModel.Convert(img.At(x, y)).(color.Gray))
+					g.SetGray(x, y, full.GrayAt(x, y))
 				}
 			}
 		}
@@ -596,7 +608,24 @@ func (pt *painter) snapshotPage(chips map[string]rect, quad rect, pngPath string
 	pt.mu.Lock()
 	pt.chipSnaps = snaps
 	pt.pristineQuad = crop(quad)
+	pt.pageImg = full
 	pt.mu.Unlock()
+}
+
+// repaintFull rewrites the whole screen from the pushed page with one full
+// GC16 — the ⌧ refresh button: clears e-ink ghosting and any stray state.
+func (pt *painter) repaintFull() error {
+	pt.mu.Lock()
+	img := pt.pageImg
+	pt.mu.Unlock()
+	if img == nil {
+		return fmt.Errorf("no page image (page not pushed?)")
+	}
+	if err := pt.fb.WriteRect(img, 0, 0); err != nil {
+		return err
+	}
+	s := pt.fb.Info()
+	return pt.fb.Update(epdc.Rect{Width: s.Xres, Height: s.Yres}, epdc.WaveGC16, epdc.ModeFull)
 }
 
 // setChip shows the chip name active (a light gray wash behind it — the
@@ -666,6 +695,7 @@ type notesDaemon struct {
 	pageMod     time.Time
 	geomMod     time.Time
 	repaint     chan struct{} // full repaints run on the flusher, never the pen loop
+	refresh     chan struct{} // ⌧ full-screen GC16 (ghost clearing), also on the flusher
 }
 
 // requestRepaint asks the flusher to redraw the whole quadrant; never blocks
@@ -798,6 +828,17 @@ func (d *notesDaemon) handle(act action, pt point) {
 			_ = d.painter.setChip("draw", r, !d.erasing)
 		}
 		log.Printf("notes: erase mode %v", d.erasing)
+	case actRefresh:
+		// ⌧ full-screen GC16 from the pushed page: clears ghosting.
+		// Note mode ends (the full repaint includes the pristine strip);
+		// strokes stay on disk.
+		d.writing = false
+		d.erasing = false
+		select {
+		case d.refresh <- struct{}{}:
+		default:
+		}
+		log.Printf("notes: full refresh requested")
 	case actUndo:
 		if !d.writing || len(d.strokes) == 0 {
 			return
@@ -1042,6 +1083,8 @@ func main() {
 	// the pen channel and dropped the first strokes written right after.
 	repaintReq := make(chan struct{}, 1)
 	d.repaint = repaintReq
+	refreshReq := make(chan struct{}, 1)
+	d.refresh = refreshReq
 	go func() {
 		t := time.NewTicker(20 * time.Millisecond)
 		defer t.Stop()
@@ -1062,6 +1105,12 @@ func main() {
 			case <-repaintReq:
 				if err := d.painter.repaint(d.geometry.Quadrant, d.strokes); err != nil {
 					log.Printf("notes: repaint failed: %v", err)
+				}
+			case <-refreshReq:
+				if err := d.painter.repaintFull(); err != nil {
+					log.Printf("notes: full refresh failed: %v", err)
+				} else {
+					log.Printf("notes: full refresh done")
 				}
 			}
 		}
