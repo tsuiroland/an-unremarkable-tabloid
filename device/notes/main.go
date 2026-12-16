@@ -1147,11 +1147,12 @@ func main() {
 				if !d.writing {
 					continue
 				}
-				// Gate matched to the panel's ~165ms update time: each flush
-				// carries ~one update-time of ink and the display keeps up
-				// with fast strokes. A/B 2026-12-16: 100ms felt worse than
-				// 160ms to the user (more, smaller updates = choppier look);
-				// 20ms gates carried 2-4 dots per update = 5x behind the pen.
+				// The ink gate, tuned by feel on 2026-12-16 across the ladder
+				// 100/120/140/150/160/180ms: 100-120 read as choppy (more,
+				// smaller updates), 180 as chunkier with a longer trail; 150ms
+				// sits just under the panel's ~165ms update rhythm and is the
+				// user's pick. (The very first 20-45ms gates carried only
+				// 2-4 dots per update = the display fell 5x behind the pen.)
 				if err := d.painter.flush(150 * time.Millisecond); err != nil {
 					log.Printf("notes: flush failed: %v", err)
 				}

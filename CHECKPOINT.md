@@ -30,9 +30,10 @@ undo/clear/erase. The notes-ink debugging saga is SOLVED end to end.
   strokes reach ~75px). Pencil width: 1px light / 2px hard, pure black
   (1px gray is dithered to invisibility by the panel).
 - **Display**: dedicated flusher goroutine (pen loop never blocks); two
-  EPDC updates in flight (panel busy back-to-back); flush gate 160ms
-  matched to the measured ~165ms/panel-update (fixed overhead, size
-  irrelevant); DU waveform (A2 drops thin strokes; gray edges = slow path).
+  EPDC updates in flight (panel busy back-to-back); flush gate 150ms —
+  user-tuned by feel over the 100/120/140/150/160/180 ladder (100-120
+  choppy, 180 chunkier; just under the panel's ~165ms update rhythm);
+  DU waveform (A2 drops thin strokes; gray edges = slow path).
 - **Measured vs stock notes** (frame analysis of user videos): dashboard
   median ink-burst cadence 267ms vs stock 334ms — at parity or better.
   Remaining "smoothness" delta = stock's 2px gray pencil look (parked A/B).
