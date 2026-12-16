@@ -567,14 +567,15 @@ func (pt *painter) restoreQuad() error {
 func (pt *painter) setChip(name string, r rect, inverted bool) error {
 	g, ok := pt.chipSnaps[name]
 	if !ok || g == nil {
-		g, err := pt.fb.ReadRect(r.Y, r.X, r.W, r.H)
+		snap, err := pt.fb.ReadRect(r.Y, r.X, r.W, r.H)
 		if err != nil {
 			return err
 		}
 		if pt.chipSnaps == nil {
 			pt.chipSnaps = map[string]*image.Gray{}
 		}
-		pt.chipSnaps[name] = g
+		pt.chipSnaps[name] = snap
+		g = snap // assign, never := — a shadowed g here left the outer one nil (first-tap panic)
 	}
 	out := g
 	if inverted {
