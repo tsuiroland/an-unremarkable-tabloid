@@ -172,7 +172,23 @@ func (fb *FB) WriteRect(g *image.Gray, top, left int) error {
 	return nil
 }
 
+// Update sends one EPDC update and blocks until it completes. Repaints and
+// one-off refreshes use this; the ink flusher pipelines Submit/Wait instead
+// so the panel never idles between updates.
 func (fb *FB) Update(r Rect, waveform, mode uint32) error {
+	m, err := fb.Submit(r, waveform, mode)
+	if err != nil {
+		return err
+	}
+	fb.Wait(m)
+	return nil
+}
+
+// Submit sends one EPDC update and returns its completion marker without
+// waiting. The marker cycles per update so Wait blocks on THIS update: with
+// a fixed marker the EPDC reports a collision and the wait returns
+// immediately, flooding the panel queue.
+func (fb *FB) Submit(r Rect, waveform, mode uint32) (uint32, error) {
 	fb.mu.Lock()
 	defer fb.mu.Unlock()
 	if fb.marker == 0 {
@@ -196,15 +212,20 @@ func (fb *FB) Update(r Rect, waveform, mode uint32) error {
 		Temp:         tempUseAmbient,
 	}
 	if err := ioctl(fb.f.Fd(), mxcfbSendUpdate, unsafe.Pointer(&upd)); err != nil {
-		return fmt.Errorf("MXCFB_SEND_UPDATE: %w", err)
+		return 0, fmt.Errorf("MXCFB_SEND_UPDATE: %w", err)
 	}
-	wait := updateMarkerData{Marker: m}
-	// The wait's own error is ignored on purpose (as tabloid-show always has):
-	// transient marker/collision reports must not kill the daemon. With a
-	// per-update marker the wait still blocks until THIS frame completes,
-	// pacing ink updates to the panel instead of flooding its queue.
+	return m, nil
+}
+
+// Wait blocks until the given marker's update completes. The wait's own
+// error is ignored on purpose (as tabloid-show always has): transient
+// marker/collision reports must not kill the daemon.
+func (fb *FB) Wait(marker uint32) {
+	if marker == 0 {
+		return
+	}
+	wait := updateMarkerData{Marker: marker}
 	_ = ioctl(fb.f.Fd(), mxcfbWaitForUpdateComplete, unsafe.Pointer(&wait))
-	return nil
 }
 
 // Gray565 maps an 8-bit grey level to the RGB565 value the EPDC driver

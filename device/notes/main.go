@@ -319,6 +319,9 @@ type painter struct {
 	pending image.Rectangle
 	lastFl  time.Time
 	now     func() time.Time
+	// inflight is the marker of the last submitted-but-unwaited update (the
+	// flusher keeps one update ahead of its completion wait).
+	inflight uint32
 
 	// mu guards buf/pending/lastFl: ink dots are painted on the event
 	// goroutine while a dedicated flusher goroutine writes buf to the panel,
@@ -452,15 +455,21 @@ func (pt *painter) flush(minInterval time.Duration) error {
 	if err := pt.fb.WriteRect(sub, r.Min.Y, r.Min.X); err != nil {
 		return err
 	}
-	if err := pt.fb.Update(epdc.Rect{
+	// PIPELINED UPDATES: submit this one, then wait only for the PREVIOUS
+	// one. Two updates in flight keep the panel busy back-to-back instead of
+	// idling between them — the ink trail stays closer to fast strokes.
+	m, err := pt.fb.Submit(epdc.Rect{
 		Top: uint32(r.Min.Y), Left: uint32(r.Min.X),
 		Width: uint32(r.Dx()), Height: uint32(r.Dy()),
 		// DU (direct update): reliable for thin ink. A2 was tried and drops
 		// parts of compact letters ("the s is missing") — its black/white
 		// threshold eats 2-3px strokes.
-	}, epdc.WaveDU, epdc.ModePartial); err != nil {
+	}, epdc.WaveDU, epdc.ModePartial)
+	if err != nil {
 		return err
 	}
+	pt.fb.Wait(pt.inflight)
+	pt.inflight = m
 	return nil
 }
 
