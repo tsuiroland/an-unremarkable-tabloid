@@ -74,6 +74,11 @@
   .titlewrap { flex: 1; min-width: 0; }
   .title { font-family: "Fraunces"; font-style: italic; font-weight: 420; font-size: 84px;
            line-height: 1; margin-top: 34px; letter-spacing: -1px; }
+  /* v2.1: the daily quote sits under the masthead (it was being cut off in
+     its own box); the old quote box shows Hong Kong market indices instead */
+  .titlequote { margin-top: 14px; font-size: 27px; font-style: italic; line-height: 1.3;
+                max-width: 1150px; }
+  .titlequote .qattr { font-style: normal; font-size: 21px; color: var(--faint); }
   /* the daily quote: replaces the comic slot below */
   .title .sad { display: inline-block; vertical-align: -6px; margin-left: 18px; }
   .right { text-align: right; }
@@ -126,6 +131,19 @@
   .quote-box { height: 380px; border: 1.5px solid var(--ink); border-radius: 10px;
                padding: 26px 28px; box-sizing: border-box; display: flex;
                flex-direction: column; justify-content: center; overflow: hidden; }
+  /* v2.1 finance widget in the old quote box */
+  .fin-box { justify-content: flex-start; padding: 16px 22px; }
+  .fin-head { font-family: "Fraunces"; font-weight: 700; font-size: 33px; margin-bottom: 8px; }
+  .fin-row { display: flex; justify-content: space-between; align-items: baseline;
+             padding: 6px 0; border-bottom: 1px solid var(--faint); }
+  .fin-row:last-of-type { border-bottom: none; }
+  .fin-idx { border-top: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink); }
+  .fin-idx .fin-name { font-weight: 700; font-size: 26px; }
+  .fin-name { font-size: 23px; }
+  .fin-price { font-size: 24px; font-weight: 600; margin-right: 14px;
+               font-variant-numeric: tabular-nums; }
+  .fin-chg { font-size: 21px; font-variant-numeric: tabular-nums; }
+  .fin-time { margin-top: auto; font-size: 18px; color: var(--faint); }
   .quote-text { font-family: "Fraunces"; font-weight: 700; font-size: 46px; line-height: 1.22;
                 color: var(--ink); overflow: hidden; display: -webkit-box;
                 -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
@@ -208,6 +226,9 @@
   <header>
     <div class="titlewrap">
       <div class="title">{{ masthead }}{% if sad %}{{ sadface(92) }}{% endif %}</div>
+      {% if quote %}
+      <div class="titlequote">“{{ quote.text }}”{% if quote.author %} <span class="qattr">— {{ quote.author }}</span>{% endif %}</div>
+      {% endif %}
     </div>
     <div class="right">
       <div class="date">{{ now.strftime('%A') }} · <b>{{ now.strftime('%B') }} {{ now.day }}</b></div>
@@ -247,10 +268,19 @@
       <p class="calnote">Weather is unavailable right now.</p>
     {% endif %}
     <div class="comic" id="quote">
-      {% if quote %}
-        <div class="quote-box">
-          <div class="quote-text">“{{ quote.text }}”</div>
-          <div class="quote-attr">— {{ quote.author }}{% if quote.source %} · {{ quote.source }}{% endif %}</div>
+      {% if finance %}
+        <div class="quote-box fin-box">
+          <div class="fin-head">Hong Kong Markets</div>
+          {% for s in finance %}
+          <div class="fin-row{% if loop.first %} fin-idx{% endif %}">
+            <div class="fin-name">{{ s.name }}</div>
+            <div class="fin-quote">
+              <span class="fin-price">{{ s.price }}</span>
+              <span class="fin-chg">{{ '▲' if s.up else '▼' }}{{ s.pct }}</span>
+            </div>
+          </div>
+          {% endfor %}
+          <div class="fin-time">as of {{ finance_time }}</div>
         </div>
       {% else %}
         <div class="quote-box"><div class="quote-text"><b>Nothing to say today</b></div></div>

@@ -286,7 +286,10 @@ class Tablet:
         would repaint the screen and restart the units mid-stroke, so the
         scheduled refresh defers instead. A marker older than 10 minutes is
         treated as stale (a crashed daemon must not block pushes forever).
+        Not connected = no knowledge = do not defer.
         """
+        if not self.client:
+            return False
         f = shlex.quote(posixpath.join(self.remote_dir, "writing"))
         out = self.run(
             f"test -e {f} && test $(( $(date +%s) - $(stat -c %Y {f}) )) -lt 600 && echo yes || true",

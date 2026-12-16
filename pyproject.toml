@@ -1,6 +1,6 @@
 [project]
 name = "unremarkable"
-version = "0.1.0"
+version = "2.1.0"
 description = "An Unremarkable Tabloid: turn a reMarkable tablet into an e-ink wall dashboard: weather, air quality, calendar, tasks and sports"
 readme = "README.md"
 license = "MIT"

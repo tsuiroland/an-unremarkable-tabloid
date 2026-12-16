@@ -18,7 +18,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from unremarkable.data import fmt_time
-from unremarkable.http import get_json
+from unremarkable.webget import get_json
 
 SITE = "https://site.api.espn.com/apis/site/v2/sports"
 NICE = {

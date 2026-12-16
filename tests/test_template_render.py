@@ -146,7 +146,9 @@ def test_quote_panel_states():
         quote={"text": "Be the wind", "author": "Jane", "source": "zenquotes.io"}))
     assert "Be the wind" in page
     assert "Jane" in page
-    assert "zenquotes.io" in page
+    # v2.1: the quote sits at the masthead, author only — the source line
+    # (and the old box) gave way to the Hong Kong Markets widget
+    assert "zenquotes.io" not in page
 
 
 def test_wifi_icon_states():
@@ -228,9 +230,9 @@ def test_trim_script_fires(tmp_path):
             pg.goto(src.as_uri())
             pg.evaluate("document.fonts.ready")
             pg.wait_for_selector("body[data-ready]", timeout=10_000)
-            # the quote box is the pinned panel at the bottom of the weather column
-            assert pg.evaluate(
-                "!!document.querySelector('.quote-box .quote-text')")
+            # the pinned panel at the bottom of the weather column (v2.1: the
+            # finance box, or the fallback quote box without market data)
+            assert pg.evaluate("!!document.querySelector('.quote-box')")
             before = pg.evaluate(last_feed_rows)
             # ... 25 extra long rows into the LAST feed ...
             pg.evaluate("""() => {
@@ -255,9 +257,9 @@ def test_trim_script_fires(tmp_path):
             }""")
             assert fits[0] == fits[1], f"weather column overflows after trim: {fits}"
             assert fits[2] == fits[3], f"news column overflows after trim: {fits}"
-            # the quote panel survives the trim (the weather column fits)
-            assert pg.evaluate(
-                "!!document.querySelector('.quote-box .quote-text')")
+            # the pinned panel survives the trim (the weather column fits);
+            # v2.1: it holds the Hong Kong Markets widget (or the fallback box)
+            assert pg.evaluate("!!document.querySelector('.quote-box')")
             browser.close()
 
 def test_hourly_labels_are_two_digits():
@@ -288,10 +290,12 @@ def test_notes_geometry_written(tmp_path):
         assert 0 <= rect["x"] and rect["x"] + rect["w"] <= 1404, rect
         assert 0 <= rect["y"] and rect["y"] + rect["h"] <= 1872, rect
         assert rect["w"] > 0 and rect["h"] > 0, rect
-    assert set(chips) == {"draw", "undo", "clear"}
+    assert set(chips) == {"draw", "undo", "clear", "erase", "refresh"}
     bar = data["notes_bar"]
-    assert bar["x"] <= min(c["x"] for c in chips.values())
-    assert bar["x"] + bar["w"] >= max(c["x"] + c["w"] for c in chips.values())
+    # v2.1: the refresh chip lives in the footer, outside the notes bar
+    bar_chips = {k: c for k, c in chips.items() if k != "refresh"}
+    assert bar["x"] <= min(c["x"] for c in bar_chips.values())
+    assert bar["x"] + bar["w"] >= max(c["x"] + c["w"] for c in bar_chips.values())
     assert bar["y"] <= min(c["y"] for c in chips.values())
     assert bar["y"] + bar["h"] >= max(c["y"] + c["h"] for c in chips.values())
     # the quadrant is the big writing band (landscape: wide), chips are small

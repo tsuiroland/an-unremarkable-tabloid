@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
-from unremarkable.http import TIMEOUT, USER_AGENT, get_json
+from unremarkable.webget import TIMEOUT, USER_AGENT, get_json
 
 # WMO weather interpretation codes -> (description, icon)
 WMO = {
@@ -463,5 +463,13 @@ def collect(cfg: dict[str, Any], base: Path, battery: dict[str, Any] | None = No
     ctx["notes"] = notes(base / n.get("file", "notes.md"))
     from unremarkable.sources import quotes as quotes_src
     ctx["quote"] = quotes_src.get(cfg, base, now.date())
+    from unremarkable.sources import finance as finance_src
+    if cfg.get("finance", {}).get("enabled", True):
+        fin_rows, fin_stamp = finance_src.get(cfg, base)
+        ctx["finance"] = fin_rows
+        ctx["finance_time"] = fin_stamp
+    else:
+        ctx["finance"] = None
+        ctx["finance_time"] = ""
     ctx["wifi"] = wifi
     return ctx

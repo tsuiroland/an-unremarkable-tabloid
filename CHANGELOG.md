@@ -4,7 +4,39 @@ Versioning: SemVer (`MAJOR.MINOR.PATCH`) as git tags on `main`. `main` is the re
 line; work happens on feature branches and merges into `main` at release.
 PATCH = fixes, MINOR = additive features within a line, MAJOR = a new feature set.
 
-## Unreleased (v2.0 line, branch rm1-dashboard)
+## v2.1.0 — 2026-12-16 (branch rm1-dashboard)
+
+- Daily Quote moves under the masthead greeting (it was being cut off in its
+  own box); the quote line shows the full sentence with its attribution.
+- Hong Kong Markets widget in the old quote box: Hang Seng + a configurable
+  basket of HK stocks (config `[finance] symbols`, Yahoo Finance chart
+  endpoint, no key), price + day change with ▲/▼, refreshed with every
+  scheduled push (30 min); offline falls back to the last cache with its age.
+- Pen notes (item 6) fixed and completed end to end: dashboard-pixel
+  calibration, SYN-gated stroke capture with a spike filter, dedicated
+  flusher + pipelined EPDC updates at the panel's own pace (measured at
+  stock-notes parity or better), 1px black pencil, undo/clear/⌫ erase chip,
+  chip/strip state from PNG snapshots (framebuffer-sourced state poisoned
+  itself), repaints off the pen loop (clear-then-write dropped strokes).
+- Mode switch: middle button (KEY_HOME) held 5 s toggles both ways (the
+  touch gesture starves while xochitl runs); power button = the only wake.
+- Footer ⌧ refresh button: full-screen GC16 (clears e-ink ghosting).
+- `tabloid-refresh.timer` re-enabled with a writing-deferral guard
+  ($DIR/writing marker; pushes defer mid-stroke, verified both paths).
+- Truthful sleep status: the sleep loop draws "sleeping" before suspending.
+
+## v2.0.0 — 2026-12-16 (branch rm1-dashboard)
+
+- Daily Quotes: the quote (network-first, zenquotes.io; day-keyed cache;
+  quotes.txt offline fallback) with author + source attribution replaces the
+  comic slot; the masthead returns to time-of-day greetings; the comic
+  collector is retired.
+- Wi-Fi icon in the footer right (connected / weak / off) instead of text.
+- Mode switch (item 4): `tabloid-mode` watcher — a finger held still ≥1.5 s on
+  the screen toggles dashboard ↔ stock notes UI. Opt-in via
+  `[tablet] mode_switch` (default false). The watcher is a transient unit: it
+  dies on reboot, so a reboot still returns the tablet to the stock UI, and
+  scheduled pushes skip the tablet while the user is in notes mode.
 
 - Daily Quotes: the quote (network-first, zenquotes.io; day-keyed cache;
   quotes.txt offline fallback) with author + source attribution replaces the

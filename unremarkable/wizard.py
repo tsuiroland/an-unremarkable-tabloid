@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from unremarkable import config, device
-from unremarkable.http import USER_AGENT
+from unremarkable.webget import USER_AGENT
 
 HOLIDAYS = {  # Google's public holiday calendars (verified Nov 2026)
     "india": "indian", "usa": "usa", "us": "usa", "united states": "usa", "uk": "uk", "united kingdom": "uk",

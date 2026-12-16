@@ -24,7 +24,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from unremarkable.data import fmt_time
-from unremarkable.http import get_json, post_form
+from unremarkable.webget import get_json, post_form
 
 AUTH_URL = "https://ticktick.com/oauth/authorize"
 TOKEN_URL = "https://ticktick.com/oauth/token"
