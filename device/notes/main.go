@@ -447,9 +447,10 @@ func (pt *painter) flush(minInterval time.Duration) error {
 	if err := pt.fb.Update(epdc.Rect{
 		Top: uint32(r.Min.Y), Left: uint32(r.Min.X),
 		Width: uint32(r.Dx()), Height: uint32(r.Dy()),
-		// A2 (fast black/white) — ink dots are pure black on white, so the
-		// fastest waveform applies and keeps the trail behind the pen short.
-	}, epdc.WaveA2, epdc.ModePartial); err != nil {
+		// DU (direct update): reliable for thin ink. A2 was tried and drops
+		// parts of compact letters ("the s is missing") — its black/white
+		// threshold eats 2-3px strokes.
+	}, epdc.WaveDU, epdc.ModePartial); err != nil {
 		return err
 	}
 	return nil
