@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	_ "image/png"
 	"log"
 	
 	"os"
@@ -564,21 +565,38 @@ func (pt *painter) restoreQuad() error {
 	}, epdc.WaveGC16, epdc.ModePartial)
 }
 
-// snapshotChips captures every chip's pristine pixels. Called eagerly at
-// daemon startup and after each page push — the page is freshly painted
-// then, so the chips are guaranteed un-highlighted. (A lazy capture during
-// use once snapshotted an already-inverted chip and made it permanently
-// black.)
-func (pt *painter) snapshotChips(chips map[string]rect) {
+// snapshotChips captures every chip's pristine pixels FROM THE PUSHED PNG —
+// never from the framebuffer, whose chip state depends on timing (the
+// daemon's startup and page-change ticks raced the push's paint and twice
+// snapshotted already-highlighted chips, making them permanently black).
+func (pt *painter) snapshotChips(chips map[string]rect, pngPath string) {
+	f, err := os.Open(pngPath)
+	if err != nil {
+		log.Printf("notes: chip snapshots unavailable (%v)", err)
+		return
+	}
+	img, _, err := image.Decode(f)
+	f.Close()
+	if err != nil {
+		log.Printf("notes: chip snapshots unavailable: decode %s: %v", pngPath, err)
+		return
+	}
+	b := img.Bounds()
 	snaps := map[string]*image.Gray{}
 	for name, r := range chips {
-		if g, err := pt.fb.ReadRect(r.Y, r.X, r.W, r.H); err == nil {
-			snaps[name] = g
-		} else {
-			log.Printf("notes: chip %s snapshot failed: %v", name, err)
+		g := image.NewGray(image.Rect(r.X, r.Y, r.X+r.W, r.Y+r.H))
+		for y := r.Y; y < r.Y+r.H; y++ {
+			for x := r.X; x < r.X+r.W; x++ {
+				if image.Pt(x, y).In(b) {
+					g.SetGray(x, y, color.GrayModel.Convert(img.At(x, y)).(color.Gray))
+				}
+			}
 		}
+		snaps[name] = g
 	}
+	pt.mu.Lock()
 	pt.chipSnaps = snaps
+	pt.mu.Unlock()
 }
 
 // setChip shows the chip name active (a light gray wash behind it — the
@@ -672,7 +690,7 @@ func (d *notesDaemon) pageChanged() {
 	if st, err := os.Stat(d.path("dashboard.png")); err == nil {
 		if !st.ModTime().Equal(d.pageMod) {
 			d.pageMod = st.ModTime()
-			d.painter.snapshotChips(d.geometry.Chips) // fresh page: pristine chips again
+			d.painter.snapshotChips(d.geometry.Chips, d.path("dashboard.png")) // fresh page: pristine chips again
 			d.painter.inflight = 0                    // the panel was fully repainted by the push
 			if d.writing {
 				d.writing = false
@@ -994,7 +1012,7 @@ func main() {
 	// Capture the chips' pristine pixels NOW: the push painted the page just
 	// before starting this daemon, so the chips are un-highlighted. Never
 	// snapshot lazily during use — the screen may hold a highlighted chip.
-	d.painter.snapshotChips(geom.Chips)
+	d.painter.snapshotChips(geom.Chips, d.path("dashboard.png"))
 
 	inf, err := os.Open(dev)
 	if err != nil {
