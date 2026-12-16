@@ -437,7 +437,15 @@ func (pt *painter) flush(minInterval time.Duration) error {
 	// a little bleed around the ink for the partial update's edges
 	r := image.Rect(pt.pending.Min.X-2, pt.pending.Min.Y-2, pt.pending.Max.X+3, pt.pending.Max.Y+3)
 	r = r.Intersect(pt.buf.Bounds())
-	sub := pt.buf.SubImage(r).(*image.Gray)
+	// COPY the region under the mutex: the event loop keeps painting into
+	// buf the moment we release it, and WriteRect on a live view would read
+	// torn rows (half-painted ink).
+	sub := image.NewGray(r)
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			sub.SetGray(x, y, pt.buf.GrayAt(x, y))
+		}
+	}
 	pt.pending = image.Rectangle{}
 	pt.lastFl = pt.now()
 	pt.mu.Unlock()

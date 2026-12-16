@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"os"
+	"sync"
 	"syscall"
 	"unsafe"
 )
@@ -68,6 +69,11 @@ type updateMarkerData struct {
 type FB struct {
 	f      *os.File
 	screen Screen
+	// mu serializes Update calls: the ink flusher goroutine, the stroke-end
+	// flush and repaint (enter/undo/clear) all issue EPDC ioctls on this one
+	// fd; without the lock their marker send/wait pairs interleave and the
+	// panel drops or duplicates updates (ink goes missing).
+	mu sync.Mutex
 	// marker cycles per update so the completion wait actually blocks on
 	// THIS update: with a fixed marker the EPDC reports a collision and the
 	// wait returns immediately, flooding the panel queue during fast ink.
@@ -167,6 +173,8 @@ func (fb *FB) WriteRect(g *image.Gray, top, left int) error {
 }
 
 func (fb *FB) Update(r Rect, waveform, mode uint32) error {
+	fb.mu.Lock()
+	defer fb.mu.Unlock()
 	if fb.marker == 0 {
 		fb.marker = 1
 	}
