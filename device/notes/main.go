@@ -1147,12 +1147,11 @@ func main() {
 				if !d.writing {
 					continue
 				}
-				// Gate to the panel's own pace (~165ms per DU update, measured
-				// 2026-12-16): each flush then carries ~one update-time of ink
-				// and the display keeps up with fast strokes instead of
-				// accumulating a growing trail (20ms gates carried 2-4 dots
-				// per update = 5x behind the pen).
-				if err := d.painter.flush(160 * time.Millisecond); err != nil {
+				// Gate below the panel's ~165ms update time: the 2-in-flight
+				// pipeline still paces to the panel, but the FIRST ink of each
+				// segment is submitted up to ~60ms sooner (A/B 2026-12-16:
+				// 160ms -> 100ms).
+				if err := d.painter.flush(100 * time.Millisecond); err != nil {
 					log.Printf("notes: flush failed: %v", err)
 				}
 			case <-repaintReq:
