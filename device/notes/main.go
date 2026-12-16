@@ -424,7 +424,7 @@ func (pt *painter) paintDotLocked(x, y, w int) {
 				py < pt.quad.Y+borderPx || py >= pt.quad.Y+pt.quad.H-borderPx {
 				continue // keep the border and never bleed outside the quadrant
 			}
-			pt.buf.SetGray(px, py, color.Gray{Y: 0})
+			pt.buf.SetGray(px, py, color.Gray{Y: 96}) // dark gray pencil: softer than pure black, like stock's pencil
 			if pt.pending.Empty() {
 				pt.pending = image.Rect(px, py, px+1, py+1)
 			} else {
