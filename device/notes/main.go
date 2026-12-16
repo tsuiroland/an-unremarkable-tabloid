@@ -469,6 +469,7 @@ func (pt *painter) flush(minInterval time.Duration) error {
 func (pt *painter) repaint(quad rect, strokes []stroke) error {
 	pt.mu.Lock()
 	defer pt.mu.Unlock()
+	pt.pending = image.Rectangle{} // stale ink bbox from before must not resurrect
 	pt.clearWhiteLocked()
 	for _, s := range strokes {
 		for i := 1; i < len(s.Points); i++ {
@@ -568,6 +569,16 @@ type notesDaemon struct {
 	writing     bool
 	pageMod     time.Time
 	geomMod     time.Time
+	repaint     chan struct{} // full repaints run on the flusher, never the pen loop
+}
+
+// requestRepaint asks the flusher to redraw the whole quadrant; never blocks
+// and never delays pen events (a pending request is enough).
+func (d *notesDaemon) requestRepaint() {
+	select {
+	case d.repaint <- struct{}{}:
+	default:
+	}
 }
 
 func (d *notesDaemon) path(name string) string { return filepath.Join(d.dir, name) }
@@ -607,7 +618,6 @@ func (d *notesDaemon) pageChanged() {
 
 // toggle switches note mode on/off.
 func (d *notesDaemon) toggle() {
-	quad := d.geometry.Quadrant
 	if d.writing {
 		d.writing = false
 		if err := d.painter.restoreQuad(); err != nil {
@@ -624,7 +634,7 @@ func (d *notesDaemon) toggle() {
 		return
 	}
 	d.writing = true
-	_ = d.painter.repaint(quad, d.strokes)
+	d.requestRepaint()
 	if r, ok := d.geometry.Chips["draw"]; ok {
 		_ = d.painter.invertChip(r)
 	}
@@ -643,7 +653,7 @@ func (d *notesDaemon) handle(act action, pt point) {
 		if err := saveStrokes(d.strokesPath, d.strokes); err != nil {
 			log.Printf("notes: save failed: %v", err)
 		}
-		_ = d.painter.repaint(d.geometry.Quadrant, d.strokes)
+		d.requestRepaint()
 		log.Printf("notes: undo (%d strokes left)", len(d.strokes))
 	case actClear:
 		if !d.writing {
@@ -653,7 +663,7 @@ func (d *notesDaemon) handle(act action, pt point) {
 		if err := saveStrokes(d.strokesPath, d.strokes); err != nil {
 			log.Printf("notes: save failed: %v", err)
 		}
-		_ = d.painter.repaint(d.geometry.Quadrant, d.strokes)
+		d.requestRepaint()
 		log.Printf("notes: cleared")
 	case actStrokeStart:
 		if !d.writing {
@@ -838,7 +848,7 @@ func main() {
 	log.Printf("notes: watching %s (map X=%.5f*(rawY%+.0f) Y=%.5f*(rawX-%.0f), max pressure %d), quadrant %+v, %d strokes on disk",
 		dev, scalePX, mapOffPX, scalePY, mapOffPY, maxPressure, geom.Quadrant, len(d.strokes))
 
-	events := make(chan evdevEvent, 64)
+	events := make(chan evdevEvent, 1024)
 	go func() {
 		buf := make([]byte, 16)
 		for {
@@ -858,15 +868,27 @@ func main() {
 	defer pageTicker.Stop()
 	// Dedicated flusher: paces ink updates to the panel (each Update
 	// waits for its completion marker) without ever blocking the pen.
+	// Full repaints (enter/undo/clear) are routed here too: their GC16
+	// completion wait is ~0.5s, and on the event loop that delay overflowed
+	// the pen channel and dropped the first strokes written right after.
+	repaintReq := make(chan struct{}, 1)
+	d.repaint = repaintReq
 	go func() {
 		t := time.NewTicker(20 * time.Millisecond)
 		defer t.Stop()
-		for range t.C {
-			if !d.writing {
-				continue
-			}
-			if err := d.painter.flush(20 * time.Millisecond); err != nil {
-				log.Printf("notes: flush failed: %v", err)
+		for {
+			select {
+			case <-t.C:
+				if !d.writing {
+					continue
+				}
+				if err := d.painter.flush(20 * time.Millisecond); err != nil {
+					log.Printf("notes: flush failed: %v", err)
+				}
+			case <-repaintReq:
+				if err := d.painter.repaint(d.geometry.Quadrant, d.strokes); err != nil {
+					log.Printf("notes: repaint failed: %v", err)
+				}
 			}
 		}
 	}()
