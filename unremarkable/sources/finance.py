@@ -23,6 +23,8 @@ CACHE = "finance-cache.json"
 
 NAMES = {
     "^HSI": "Hang Seng",
+    "0008.HK": "PCCW",
+    "6823.HK": "HK Telecom",
     "^HSCE": "HSCEI",
     "^HSTECH": "Hang Seng Tech",
     "0700.HK": "Tencent",
@@ -40,7 +42,7 @@ NAMES = {
     "1024.HK": "Kuaishou",
 }
 
-DEFAULT_SYMBOLS = ["^HSI", "0700.HK", "9988.HK", "0005.HK", "1299.HK", "0001.HK"]
+DEFAULT_SYMBOLS = ["^HSI", "0008.HK", "6823.HK", "0005.HK", "0700.HK", "9988.HK"]
 
 
 def _cache_path(base: Path) -> Path:
