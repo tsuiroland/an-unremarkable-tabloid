@@ -563,8 +563,10 @@ func (pt *painter) restoreQuad() error {
 	}, epdc.WaveGC16, epdc.ModePartial)
 }
 
-// setChip shows the chip name highlighted (inverted) or normal.
-func (pt *painter) setChip(name string, r rect, inverted bool) error {
+// setChip shows the chip name active (a light gray wash behind it — the
+// text stays black and readable; a full pixel inversion was harsh and
+// illegible at this size) or normal (its pristine pixels).
+func (pt *painter) setChip(name string, r rect, active bool) error {
 	g, ok := pt.chipSnaps[name]
 	if !ok || g == nil {
 		snap, err := pt.fb.ReadRect(r.Y, r.X, r.W, r.H)
@@ -578,11 +580,15 @@ func (pt *painter) setChip(name string, r rect, inverted bool) error {
 		g = snap // assign, never := — a shadowed g here left the outer one nil (first-tap panic)
 	}
 	out := g
-	if inverted {
+	if active {
 		out = image.NewGray(g.Bounds())
 		for y := g.Bounds().Min.Y; y < g.Bounds().Max.Y; y++ {
 			for x := g.Bounds().Min.X; x < g.Bounds().Max.X; x++ {
-				out.SetGray(x, y, color.Gray{Y: 255 - g.GrayAt(x, y).Y})
+				v := g.GrayAt(x, y).Y
+				if v > 200 {
+					v = 208 // light gray wash; darker pixels (the glyph) pass through
+				}
+				out.SetGray(x, y, color.Gray{Y: v})
 			}
 		}
 	}
