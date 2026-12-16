@@ -130,6 +130,11 @@ def cmd_push(a: argparse.Namespace, quiet_offline: bool = False) -> None:
             f = out / name
             if f.exists():
                 extra[name] = f.read_bytes()
+        # A refresh would repaint the screen and restart the units — never
+        # do that while the user is writing in the notes strip.
+        if t.user_writing():
+            log("user is writing in the notes strip; refresh deferred")
+            return
         t.show(panel.read_bytes(), extra)
         t.start_mode(bool(cfg["tablet"].get("mode_switch")))
         t.start_note(bool(cfg.get("pen", {}).get("enabled", True)))

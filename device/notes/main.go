@@ -748,6 +748,7 @@ func (d *notesDaemon) pageChanged() {
 func (d *notesDaemon) toggle() {
 	if d.writing {
 		d.writing = false
+		d.setWritingMarker(false)
 		// Un-invert only the ACTIVE chip: exactly one is inverted at a time
 		// (draw when drawing, erase when erasing).
 		if d.erasing {
@@ -765,6 +766,7 @@ func (d *notesDaemon) toggle() {
 		return
 	}
 	d.writing = true
+	d.setWritingMarker(true)
 	d.requestRepaint()
 	if r, ok := d.geometry.Chips["draw"]; ok {
 		_ = d.painter.setChip("draw", r, true)
@@ -775,6 +777,22 @@ func (d *notesDaemon) toggle() {
 // eraseRadiusPx is how close the pen must come to a stroke's points to erase
 // it (stroke-level eraser: touch a word, the whole stroke goes).
 const eraseRadiusPx = 14
+
+// setWritingMarker maintains $DIR/writing while note mode is on: the host's
+// scheduled pushes check it (like the busy marker) and defer themselves, so
+// a refresh never repaints the screen or restarts units mid-stroke. The
+// page ticker re-touches it so it can never go stale during long sessions.
+func (d *notesDaemon) setWritingMarker(on bool) {
+	p := d.path("writing")
+	if on {
+		_ = os.Chtimes(p, time.Time{}, time.Now())
+		if _, err := os.Stat(p); os.IsNotExist(err) {
+			_ = os.WriteFile(p, []byte("note mode on\n"), 0o644)
+		}
+	} else {
+		_ = os.Remove(p)
+	}
+}
 
 // eraseAt removes every stroke with a point within eraseRadiusPx of pt.
 // Returns how many strokes were removed.
@@ -834,6 +852,7 @@ func (d *notesDaemon) handle(act action, pt point) {
 		// strokes stay on disk.
 		d.writing = false
 		d.erasing = false
+		d.setWritingMarker(false)
 		select {
 		case d.refresh <- struct{}{}:
 		default:
@@ -1129,6 +1148,9 @@ func main() {
 				d.handle(act, pt)
 			}
 		case <-pageTicker.C:
+			if d.writing {
+				d.setWritingMarker(true) // keep the push-deferral marker fresh
+			}
 			d.pageChanged()
 			// keep the machine honest with the fresh geometry
 			pen.Chips = d.geometry.Chips

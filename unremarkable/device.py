@@ -279,6 +279,20 @@ class Tablet:
         f = shlex.quote(posixpath.join(self.remote_dir, "busy"))
         self.run(f"mkdir -p {shlex.quote(self.remote_dir)} && touch {f}" if on else f"rm -f {f}", check=False)
 
+    def user_writing(self) -> bool:
+        """True while the user is writing in the dashboard's notes strip.
+
+        The notes daemon keeps $DIR/writing fresh during note mode; a push
+        would repaint the screen and restart the units mid-stroke, so the
+        scheduled refresh defers instead. A marker older than 10 minutes is
+        treated as stale (a crashed daemon must not block pushes forever).
+        """
+        f = shlex.quote(posixpath.join(self.remote_dir, "writing"))
+        out = self.run(
+            f"test -e {f} && test $(( $(date +%s) - $(stat -c %Y {f}) )) -lt 600 && echo yes || true",
+            check=False).strip()
+        return out == "yes"
+
     def show(self, png: bytes, extra: dict[str, bytes] | None = None) -> str:
         d = shlex.quote(self.remote_dir)
         # Both binaries must be present: an install made before the clock existed

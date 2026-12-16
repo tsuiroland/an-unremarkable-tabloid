@@ -67,13 +67,21 @@ undo/clear/erase. The notes-ink debugging saga is SOLVED end to end.
     uv run tabloid push            # for template/notes.json changes; restarts units
     ssh root@192.168.50.177 'journalctl -u tabloid-notes --no-pager -n 3'
 
-## Backlog
-- Re-enable the host `tabloid-refresh.timer` (30-min pushes) — disabled
-  during calibration. Needs a skip-while-writing marker (the daemon writes
-  a file the push checks) so pushes don't restart mid-stroke.
-- Optional A/Bs: 2px dark-gray pencil (stock's exact look — wider gray
-  survives dithering); flush gate 160→100ms (first-dot latency, marginal).
-- Eraser granularity: stroke-level only; a pixel eraser = future.
+## v2.0 closed out (2026-12-16)
+- `tabloid-refresh.timer` RE-ENABLED (30-min pushes, logs → logs/tabloid.log).
+  Guard: the notes daemon keeps $DIR/writing fresh during note mode; the CLI
+  checks it before any tablet interaction and defers ("refresh deferred") —
+  verified both paths live. Stale marker (>10 min) never blocks pushes.
+- Footer ⌧ refresh button (notes.json chip "refresh"): full-screen GC16 from
+  the pushed page — clears e-ink ghosting; ends note mode, strokes kept.
+- Sleep status truthful: sleep-loop.sh runs `tabloid-clock -status sleeping`
+  before suspending; the clock daemon draws "awake" on its next tick after
+  wake. (E-ink can't change while asleep — "sleeping" is the last true word.)
+
+## Backlog (post-2.0, optional)
+- 2px dark-gray pencil A/B (stock's exact look — wider gray survives dithering).
+- Flush gate 160→100ms (first-dot latency, marginal).
+- Pixel-level eraser (current: stroke-level, 14px hit radius).
 - Strokes file unbounded — consider a cap/auto-trim.
 
 ## Probe protocol with user
