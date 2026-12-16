@@ -257,7 +257,7 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
                 geom["notes_quad_page"] = [cal["x"], cal["y"], cal["width"], bar["y"] - cal["y"] - 6]
                 geom["notes_bar_page"] = [bar["x"], bar["y"], bar["width"], bar["height"]]
                 chips = {}
-                for name in ("draw", "undo", "clear"):
+                for name in ("draw", "undo", "clear", "erase"):
                     b = page.locator(f"#chip-{name}").bounding_box()
                     if b:
                         chips[name] = [b["x"], b["y"], b["width"], b["height"]]

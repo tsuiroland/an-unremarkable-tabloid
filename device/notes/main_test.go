@@ -355,3 +355,39 @@ func TestStripTapWithChipWins(t *testing.T) {
 		t.Fatalf("chip tap inside the strip = %v, want actUndo", act)
 	}
 }
+
+func TestEraseChipTogglesEraseMode(t *testing.T) {
+	p := testPen()
+	p.Chips["erase"] = rect{X: 60, Y: 140, W: 60, H: 100}
+	p.step(ev(evAbs, absY, 180)) // panel X 90: inside the erase chip
+	p.step(ev(evAbs, absX, 400)) // panel Y 200: inside the chip band
+	p.step(ev(evKey, btnToolPen, 1))
+	act, _ := p.step(ev(evKey, btnTouch, 1))
+	if act != actToggleErase {
+		t.Fatalf("erase chip tap = %v, want actToggleErase", act)
+	}
+}
+
+func TestEraseAtRemovesHitStrokesOnly(t *testing.T) {
+	d := &notesDaemon{
+		strokes: []stroke{
+			{Points: []point{{X: 300, Y: 300}, {X: 320, Y: 305}}},
+			{Points: []point{{X: 700, Y: 500}}},
+		},
+		repaint: make(chan struct{}, 1),
+	}
+	// touch near the first stroke: it goes, the far one stays
+	if n := d.eraseAt(point{X: 305, Y: 302}); n != 1 {
+		t.Fatalf("eraseAt near stroke 1 removed %d, want 1", n)
+	}
+	if len(d.strokes) != 1 || d.strokes[0].Points[0].X != 700 {
+		t.Fatalf("surviving strokes wrong: %+v", d.strokes)
+	}
+	// touching empty space removes nothing
+	if n := d.eraseAt(point{X: 50, Y: 50}); n != 0 {
+		t.Fatalf("eraseAt on empty space removed %d, want 0", n)
+	}
+	if len(d.strokes) != 1 {
+		t.Fatalf("strokes changed on empty erase: %+v", d.strokes)
+	}
+}

@@ -207,7 +207,7 @@ type penState struct {
 
 // chipOrder is deterministic: the narrower, destructive chips win before the
 // broad toggle zones (draw chip, notes-bar strip).
-var chipOrder = []string{"clear", "undo", "draw"}
+var chipOrder = []string{"clear", "undo", "erase", "draw"}
 
 func (p *penState) panel() (int, int) {
 	return int((float64(p.y) - p.OffPX) * p.ScalePX), int((float64(p.x) - p.OffPY) * p.ScalePY)
@@ -221,6 +221,7 @@ const (
 	actToggleNotes
 	actUndo
 	actClear
+	actToggleErase
 	actStrokeStart
 	actStrokeMove
 	actStrokeEnd
@@ -256,6 +257,8 @@ func (p *penState) step(ev evdevEvent) (action, point) {
 							act = actUndo
 						} else if name == "clear" {
 							act = actClear
+						} else if name == "erase" {
+							act = actToggleErase
 						}
 						p.touching = false // a tap, not a stroke
 						return act, point{X: px, Y: py}
@@ -608,6 +611,7 @@ type notesDaemon struct {
 	strokesPath string
 	painter     *painter
 	writing     bool
+	erasing     bool // erase mode: pen touches delete strokes instead of inking
 	pageMod     time.Time
 	geomMod     time.Time
 	repaint     chan struct{} // full repaints run on the flusher, never the pen loop
@@ -661,6 +665,12 @@ func (d *notesDaemon) pageChanged() {
 func (d *notesDaemon) toggle() {
 	if d.writing {
 		d.writing = false
+		if d.erasing {
+			d.erasing = false
+			if r, ok := d.geometry.Chips["erase"]; ok {
+				_ = d.painter.invertChip(r) // un-invert on the way out
+			}
+		}
 		if err := d.painter.restoreQuad(); err != nil {
 			log.Printf("notes: restore failed: %v", err)
 		}
@@ -682,10 +692,56 @@ func (d *notesDaemon) toggle() {
 	log.Printf("notes: note mode on (%d strokes on disk)", len(d.strokes))
 }
 
+// eraseRadiusPx is how close the pen must come to a stroke's points to erase
+// it (stroke-level eraser: touch a word, the whole stroke goes).
+const eraseRadiusPx = 14
+
+// eraseAt removes every stroke with a point within eraseRadiusPx of pt.
+// Returns how many strokes were removed.
+func (d *notesDaemon) eraseAt(pt point) int {
+	kept := d.strokes[:0]
+	removed := 0
+	for _, s := range d.strokes {
+		hit := false
+		for _, p := range s.Points {
+			dx, dy := p.X-pt.X, p.Y-pt.Y
+			if dx*dx+dy*dy <= eraseRadiusPx*eraseRadiusPx {
+				hit = true
+				break
+			}
+		}
+		if hit {
+			removed++
+		} else {
+			kept = append(kept, s)
+		}
+	}
+	if removed > 0 {
+		d.strokes = kept
+		if err := saveStrokes(d.strokesPath, d.strokes); err != nil {
+			log.Printf("notes: save failed: %v", err)
+		}
+		d.requestRepaint()
+	}
+	return removed
+}
+
 func (d *notesDaemon) handle(act action, pt point) {
 	switch act {
 	case actToggleNotes:
 		d.toggle()
+	case actToggleErase:
+		if !d.writing {
+			d.toggle() // erasing implies note mode
+			if !d.writing {
+				return
+			}
+		}
+		d.erasing = !d.erasing
+		if r, ok := d.geometry.Chips["erase"]; ok {
+			_ = d.painter.invertChip(r)
+		}
+		log.Printf("notes: erase mode %v", d.erasing)
 	case actUndo:
 		if !d.writing || len(d.strokes) == 0 {
 			return
@@ -707,6 +763,12 @@ func (d *notesDaemon) handle(act action, pt point) {
 		d.requestRepaint()
 		log.Printf("notes: cleared")
 	case actStrokeStart:
+		if d.erasing {
+			if n := d.eraseAt(pt); n > 0 {
+				log.Printf("notes: erased %d strokes (%d left)", n, len(d.strokes))
+			}
+			return
+		}
 		if !d.writing {
 			// The pen landed on the writing area: turn note mode on in place.
 			d.toggle()
@@ -718,6 +780,12 @@ func (d *notesDaemon) handle(act action, pt point) {
 		d.strokes = append(d.strokes, stroke{Points: []point{pt}})
 		d.painter.paintDot(pt.X, pt.Y, pt.W)
 	case actStrokeMove:
+		if d.erasing {
+			if n := d.eraseAt(pt); n > 0 {
+				log.Printf("notes: erased %d strokes (%d left)", n, len(d.strokes))
+			}
+			return
+		}
 		if !d.writing || len(d.strokes) == 0 {
 			return
 		}
