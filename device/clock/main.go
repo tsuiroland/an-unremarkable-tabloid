@@ -149,7 +149,8 @@ func digitsLayout(s string) []int {
 func powerState(s string) string { return strings.TrimSpace(s) }
 
 // statusChars are the atlas cells of the status word, in atlas order: the two
-// words the daemon draws are "sleeping" and "awake", and these ten letters
+// words the daemon draws are "asleep" and "awake" ("sleeping" is 8 cells and
+// overflows the 133px footer slot — rejected at draw time), and these ten letters
 // cover both (the repeated letters reuse one cell).
 const statusChars = "sleepingawke"
 
@@ -333,7 +334,7 @@ type daemon struct {
 	cfg         clockCfg
 	atlas       *image.Gray
 	statusAtlas *image.Gray // optional; a missing file leaves the word undrawn
-	statusWord  string      // "awake" by default, "sleeping" after a button press
+	statusWord  string      // "awake" by default, "asleep" after a button press
 	offset      int
 	cfgMod      time.Time     // mtime of the clock.json loaded
 	drawn       time.Time     // local minute last drawn
@@ -620,7 +621,7 @@ func sleepContext(ctx context.Context, d time.Duration) bool {
 }
 
 // runStatusOnce draws one status word and exits — the sleep loop calls it
-// with "sleeping" right before suspending, so the footer never claims the
+// with "asleep" right before suspending, so the footer never claims the
 // tablet is awake while it sleeps (e-ink keeps showing the last frame).
 func runStatusOnce(dir, fbPath, powerPath, word string) int {
 	d := &daemon{dir: dir, fbPath: fbPath, powerPath: powerPath}
@@ -651,7 +652,7 @@ func (d *daemon) run(once bool) int {
 	d.fb = fb
 	d.cleaned = time.Now()
 	if p := powerKeyDevice("/proc/bus/input/devices"); p != "" {
-		go watchPowerKey(p, &d.power, d.dir, log.Printf, func() { d.setStatus("sleeping") })
+		go watchPowerKey(p, &d.power, d.dir, log.Printf, func() { d.setStatus("asleep") })
 	} else {
 		log.Printf("power key: no gpio-keys device found; button handling off")
 	}

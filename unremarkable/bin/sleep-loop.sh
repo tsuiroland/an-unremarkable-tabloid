@@ -55,10 +55,11 @@ while true; do
   echo "+$wake" > "$RTC"
   held || fresh "$DIR/busy" && continue  # a hold re-touched by the daemon, or a push
   target=$(( $(date +%s) + wake ))
-  # Tell the user the truth before the screen freezes: draw "sleeping"
+  # Tell the user the truth before the screen freezes: draw "asleep"
+  # ("sleeping" overflows the footer slot and is rejected at draw time)
   # into the footer (the clock daemon draws "awake" again on its next tick
   # after the wake). Best effort — a failed draw must not block the suspend.
-  "$DIR/tabloid-clock" -dir "$DIR" -status sleeping >/dev/null 2>&1 || true
+  "$DIR/tabloid-clock" -dir "$DIR" -status asleep >/dev/null 2>&1 || true
   deep_sleep || sleep 30      # returns after waking (alarm or power button)
   if [ $(( target - $(date +%s) )) -gt 30 ]; then
     sleep "$MANUAL"             # woken early by the power button: stay reachable for a while
