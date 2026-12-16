@@ -114,26 +114,24 @@ def test_every_screen_same_layout(tmp_path):
 # --- template-level tests (render.html with a crafted ctx; no browser) -------
 
 def test_footer_power_label():
-    # charging -> "USB power, clock ticking"; on battery the footer follows the
-    # clock policy: tick_on_battery -> "battery, clock ticking", off ->
-    # "battery, deep sleep"; no battery reading -> no power phrase at all.
+    # v3.0-D4: the power segment is LIVE (daemon-drawn from sysfs), not baked.
+    # Nothing power-related is baked into the footer; #power is the reserved
+    # slot the daemon draws into; the static "Tablet NN%" is gone from the
+    # right footer; the old wording ("clock ticking") is gone entirely.
     page, _, _ = render.html(make_ctx(battery={"level": 82, "charging": True}))
-    assert "USB power, clock ticking" in page
-    assert "battery, deep sleep" not in page
-
-    cfg_on = config.merge(config.DEFAULTS, {"clock": {"tick_on_battery": True}})
-    page, _, _ = render.html(make_ctx(cfg=cfg_on, battery={"level": 82, "charging": False}))
-    assert "battery, clock ticking" in page
-    assert "battery, deep sleep" not in page
-
-    cfg_off = config.merge(config.DEFAULTS, {"clock": {"tick_on_battery": False}})
-    page, _, _ = render.html(make_ctx(cfg=cfg_off, battery={"level": 82, "charging": False}))
-    assert "battery, deep sleep" in page
     assert "USB power" not in page
+    assert "clock ticking" not in page
+    assert "battery, deep sleep" not in page
+    assert 'id="power"' in page
+    assert "Tablet 82 %" not in page
+
+    page, _, _ = render.html(make_ctx(battery={"level": 82, "charging": False}))
+    assert "USB power" not in page
+    assert "Tablet" not in page
 
     page, _, _ = render.html(make_ctx(battery=None))
-    assert "USB power" not in page
-    assert "battery, deep sleep" not in page
+    assert 'id="power"' in page
+    assert "clock ticking" not in page
 
 
 def test_quote_panel_states():

@@ -142,7 +142,8 @@ def test_render_writes_clock_json(tmp_path):
     assert st and st["w"] > 0 and st["h"] > 0, f"status slot missing or empty: {st}"
     assert clock_data.get("status_cw", 0) > 0 and clock_data.get("status_ch", 0) > 0, \
         "status cell size missing"
-    # The longest word ("sleeping") must fit the slot: 7 cells along the panel.
+    # The longest status word ("asleep" = 6 cells) must fit the slot: 7 cells
+    # along the panel.
     assert 7 * clock_data["status_cw"] <= st["h"], \
         f"7 cells of {clock_data['status_cw']}px do not fit the {st['h']}px slot"
     # The cell must be wide enough for the widest glyph ('w') so letters never
@@ -157,8 +158,16 @@ def test_render_writes_clock_json(tmp_path):
     assert glyphs.exists(), "status-glyphs.png not written"
     from PIL import Image
     sw, _ = Image.open(glyphs).size
-    assert sw == 12 * clock_data["status_cw"], \
-        f"status atlas {sw}px != 12 cells of {clock_data['status_cw']}px"
+    assert sw == 27 * clock_data["status_cw"], \
+        f"status atlas {sw}px != 27 cells of {clock_data['status_cw']}px"
+    # v3.0 footer: the power segment slot rides in the same block
+    footer = clock_data.get("footer")
+    assert footer, "clock.json has no footer block"
+    pr = footer.get("power_rect")
+    assert isinstance(pr, list) and len(pr) == 4 and pr[2] > 0 and pr[3] > 0, \
+        f"power_rect bad: {pr}"
+    assert footer.get("cw", 0) > 0 and footer.get("ch", 0) > 0
+    assert footer.get("cols", 0) >= 13, "the slot must hold the longest word (battery · NN%)"
     
     glyphs_path = tmp_path / "clock-glyphs.png"
     assert glyphs_path.exists(), "clock-glyphs.png not written"

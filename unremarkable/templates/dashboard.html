@@ -212,6 +212,10 @@
      and places the word on the phrase's baseline. Keep in sync with
      tests/test_clock_geometry.py. */
   #status { display: inline-block; width: 133px; }
+  /* v3.0-D4: the power segment — a reserved horizontal slot, blank in the
+     PNG (the daemon draws "usb · NN%" / "battery · NN%" live). Width covers
+     the longest word ("battery · NN%" = 13 cells x 19px = 247px + slack). */
+  #power { display: inline-block; width: 290px; }
 
   /* low battery */
   .plea { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -342,8 +346,8 @@
   </main>
 
   <footer>
-    <span>Updated {{ updated }}{% if battery %} · <span id="power-phrase">{{ 'USB power, clock ticking' if battery.charging else ('battery, clock ticking' if cfg.clock.tick_on_battery else 'battery, deep sleep') }}</span><span id="status"></span>{% endif %}{% for p in problems %} · <span class="warn">{{ p }}</span>{% endfor %}</span>
-    <span>{% if battery %}Tablet {{ battery.level }} %{% endif %}{% if wifi %} · {{ wifi_icon(wifi) }}{% endif %}{% if battery or wifi %} · {% endif %}reMarkable 1 · <span class="fbtn" id="btn-refresh">⟳ refresh</span></span>
+    <span>Updated {{ updated }} · <span id="power"></span><span id="status"></span>{% for p in problems %} · <span class="warn">{{ p }}</span>{% endfor %}</span>
+    <span>{% if wifi %}{{ wifi_icon(wifi) }} · {% endif %}reMarkable 1 · <span class="fbtn" id="btn-refresh">⟳ refresh</span></span>
   </footer>
 </div>
 <script>

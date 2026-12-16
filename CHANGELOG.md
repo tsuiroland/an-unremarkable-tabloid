@@ -4,6 +4,18 @@ Versioning: SemVer (`MAJOR.MINOR.PATCH`) as git tags on `main`. `main` is the re
 line; work happens on feature branches and merges into `main` at release.
 PATCH = fixes, MINOR = additive features within a line, MAJOR = a new feature set.
 
+## v3.0-direction4 (2026-12-16, branch rm1-dashboard)
+
+- Live footer power segment (v3.0-D4, per docs/specs/2026-12-16-rm1-dashboard-v3-direction4-footer.md):
+  the baked "USB power, clock ticking"/"battery, deep sleep" phrase and the static
+  "Tablet NN %" right-footer text are gone; the daemon now draws "usb · NN%" /
+  "battery · NN%" live from sysfs on every tick (redraw on change only).
+  #power is a reserved blank slot in the PNG; clock.json grows a footer block
+  (power_rect/cw/ch/cols); the status-atlas clips: a middle dot in the atlas
+  forced rune-counted (not byte-len) atlas sizing — fixed in the daemon.
+- Tests: 27 clock tests (layout, parser, composition, overflow), Python
+  111 (template blank #power, footer block in clock.json, no baked power text).
+
 ## v2.1.0 — 2026-12-16 (branch rm1-dashboard)
 
 - Daily Quote moves under the masthead greeting (it was being cut off in its

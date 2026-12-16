@@ -26,6 +26,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"tabloid-show/epdc"
 )
@@ -55,6 +56,11 @@ type clockCfg struct {
 	Status   statusRect `json:"status"`
 	StatusCW int        `json:"status_cw"`
 	StatusCH int        `json:"status_ch"`
+
+	// Footer: the v3.0 power segment's slot from clock.json. Tolerate a
+	// missing block (page predating the footer): the daemon degrades to
+	// status-only.
+	Footer footerCfg `json:"footer"`
 }
 
 type statusRect struct {
@@ -62,6 +68,57 @@ type statusRect struct {
 	Y int `json:"y"`
 	W int `json:"w"`
 	H int `json:"h"`
+}
+
+// footerCfg is the v3.0 footer block from clock.json: the power segment's
+// slot plus its cell size.
+type footerCfg struct {
+	PowerRect []int `json:"power_rect"` // [x, y, w, h]
+	CW        int   `json:"cw"`
+	CH        int   `json:"ch"`
+	Cols      int   `json:"cols"`
+}
+
+func (f footerCfg) valid() bool {
+	return len(f.PowerRect) == 4 && f.PowerRect[2] > 0 && f.PowerRect[3] > 0 && f.CW > 0
+}
+
+// powerWord composes the footer power segment the same way device.py does
+// ("USB · NN%" while on mains power, "Battery · NN%" otherwise). Lowercase
+// matches the status word's style ("awake").
+func (d *daemon) powerWord() string {
+	level, charging, ok := readPowerFrom(d.powerSupplyDir)
+	if !ok {
+		return ""
+	}
+	if charging {
+		return fmt.Sprintf("usb · %d%%", level)
+	}
+	return fmt.Sprintf("battery · %d%%", level)
+}
+
+// readPowerFrom mirrors device.py::battery(): the first power_supply device
+// carrying capacity wins. ok=false means no readable reading at all.
+func readPowerFrom(dir string) (level int, charging bool, ok bool) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0, false, false
+	}
+	for _, e := range entries {
+		dirPath := filepath.Join(dir, e.Name())
+		capB, err := os.ReadFile(filepath.Join(dirPath, "capacity"))
+		if err != nil {
+			continue
+		}
+		lvl, err := strconv.Atoi(strings.TrimSpace(string(capB)))
+		if err != nil {
+			continue
+		}
+		statusB, _ := os.ReadFile(filepath.Join(dirPath, "status"))
+		status := strings.TrimSpace(string(statusB))
+		return lvl, status == "Charging" || status == "Full", true
+	}
+	return 0, false, false
 }
 
 // rect is the clock box in panel coordinates.
@@ -152,7 +209,7 @@ func powerState(s string) string { return strings.TrimSpace(s) }
 // words the daemon draws are "asleep" and "awake" ("sleeping" is 8 cells and
 // overflows the 133px footer slot — rejected at draw time), and these ten letters
 // cover both (the repeated letters reuse one cell).
-const statusChars = "sleepingawke"
+const statusChars = "aslepwkenubtry·% 0123456789"
 
 // statusLayout maps a status word to status-atlas cells; unknown chars to -1.
 func statusLayout(s string) []int {
@@ -335,6 +392,8 @@ type daemon struct {
 	atlas       *image.Gray
 	statusAtlas *image.Gray // optional; a missing file leaves the word undrawn
 	statusWord  string      // "awake" by default, "asleep" after a button press
+	powerSupplyDir string   // /sys/class/power_supply
+	powerWordLast string    // last drawn footer word (redraw on change only)
 	offset      int
 	cfgMod      time.Time     // mtime of the clock.json loaded
 	drawn       time.Time     // local minute last drawn
@@ -435,11 +494,11 @@ func (d *daemon) reload() {
 			}
 			if sa, serr := loadAtlas(d.path("status-glyphs.png")); serr != nil {
 				d.statusAtlas = nil
-			} else if sa.Bounds().Dx() < len(statusChars)*cfg.StatusCW ||
+			} else if sa.Bounds().Dx() < utf8.RuneCountInString(statusChars)*cfg.StatusCW ||
 				sa.Bounds().Dy() < cfg.StatusCH {
 				d.statusAtlas = nil
 				log.Printf("status atlas %dx%d smaller than %d cells of %dx%d; word off",
-					sa.Bounds().Dx(), sa.Bounds().Dy(), len(statusChars), cfg.StatusCW, cfg.StatusCH)
+					sa.Bounds().Dx(), sa.Bounds().Dy(), utf8.RuneCountInString(statusChars), cfg.StatusCW, cfg.StatusCH)
 			} else {
 				d.statusAtlas = sa
 			}
@@ -548,6 +607,56 @@ func (d *daemon) setStatus(word string) {
 	d.drawStatus()
 }
 
+// drawPower blits the live power segment into the footer slot and sends one
+// GC16 update (unchanged words are skipped by the caller, so this runs only
+// on plug/unplug steps). Same snapshot discipline as the status word.
+func (d *daemon) drawPower(word string) {
+	if d.fb == nil || d.statusAtlas == nil || !d.cfg.Footer.valid() {
+		return
+	}
+	f := d.cfg.Footer
+	r := epdc.Rect{Top: uint32(f.PowerRect[1]), Left: uint32(f.PowerRect[0]),
+		Width: uint32(f.PowerRect[2]), Height: uint32(f.PowerRect[3])}
+	if utf8.RuneCountInString(word)*f.CW > int(r.Height) || f.CH > int(r.Width) {
+		log.Printf("power word %q rejected: %d cells x %d px vs slot %dx%d (cw %d, ch %d)",
+			word, utf8.RuneCountInString(word), f.CW, r.Width, r.Height, f.CW, f.CH)
+		return
+	}
+	wave := uint32(epdc.WaveGC16)
+	img := blit(r, f.CW, f.CH, word, d.statusAtlas, wave, statusLayout, statusCellsLayout)
+	top, left := int(r.Top), int(r.Left)
+	off := image.NewGray(image.Rect(left, top, left+int(r.Width), top+int(r.Height)))
+	for y := top; y < top+int(r.Height); y++ {
+		for x := left; x < left+int(r.Width); x++ {
+			off.SetGray(x, y, img.GrayAt(x-left, y-top))
+		}
+	}
+	if err := d.fb.WriteRect(off, top, left); err != nil {
+		log.Printf("power %q: write: %v", word, err)
+		return
+	}
+	if err := d.fb.Update(r, wave, epdc.ModePartial); err != nil {
+		log.Printf("power %q: update: %v", word, err)
+		return
+	}
+	log.Printf("power word: %q", word)
+}
+
+// maybeDrawPower redraws the power segment when the composed word changes
+// (plug/unplug step or a fresh daemon start). A missing reading draws
+// nothing — the slot stays visually empty, never a lie.
+func (d *daemon) maybeDrawPower() {
+	w := d.powerWord()
+	if w == d.powerWordLast {
+		return
+	}
+	d.powerWordLast = w
+	if w == "" {
+		return
+	}
+	d.drawPower(w)
+}
+
 // tick runs one loop iteration and returns how long to sleep afterwards.
 func (d *daemon) tick(now time.Time) time.Duration {
 	// First: the policy and the geometry both come from clock.json.
@@ -557,6 +666,9 @@ func (d *daemon) tick(now time.Time) time.Duration {
 		_ = os.Remove(d.path("hold"))
 		return d.poll
 	}
+	// v3.0-D4: refresh the live power segment (cheap: a sysfs read +
+	// compare every tick; redraw only on change).
+	d.maybeDrawPower()
 	if _, err := os.Stat(d.path("awake")); err == nil {
 		// The button-suspend script woke us: show "awake" again.
 		_ = os.Remove(d.path("awake"))
@@ -624,7 +736,7 @@ func sleepContext(ctx context.Context, d time.Duration) bool {
 // with "asleep" right before suspending, so the footer never claims the
 // tablet is awake while it sleeps (e-ink keeps showing the last frame).
 func runStatusOnce(dir, fbPath, powerPath, word string) int {
-	d := &daemon{dir: dir, fbPath: fbPath, powerPath: powerPath}
+	d := &daemon{dir: dir, fbPath: fbPath, powerPath: powerPath, powerSupplyDir: "/sys/class/power_supply"}
 	fb, err := epdc.Open(fbPath)
 	if err != nil {
 		log.Printf("status %q: open %s: %v", word, fbPath, err)
@@ -687,12 +799,7 @@ func main() {
 	if *status != "" {
 		os.Exit(runStatusOnce(*dir, *fbPath, *power, *status))
 	}
-	d := &daemon{
-		dir:       *dir,
-		fbPath:    *fbPath,
-		powerPath: *power,
-		poll:      *poll,
-		cleanEver: *clean,
-	}
+	d := &daemon{dir: *dir, fbPath: *fbPath, powerPath: *power, poll: *poll, cleanEver: *clean,
+		powerSupplyDir: "/sys/class/power_supply"}
 	os.Exit(d.run(*once))
 }

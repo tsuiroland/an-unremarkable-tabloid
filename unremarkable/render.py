@@ -17,7 +17,7 @@ from PIL import Image
 PANEL_W, PANEL_H = 1404, 1872  # reMarkable 1 and 2, portrait, 226 dpi
 CLOCK_CHARS = 5  # "HH:MM" is five glyph cells: four digits and the colon
 CLOCK_GLYPHS = "0123456789:"  # atlas cells for the clock, in atlas order
-STATUS_GLYPHS = "sleepingawke"  # cells for the daemon's sleeping/awake word
+STATUS_GLYPHS = "aslepwkenubtry·% 0123456789"  # cells for the daemon's sleeping/awake word
 
 
 def _round_half_up(v: float) -> int:
@@ -234,8 +234,10 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
         geom["clock"] = [box["x"], box["y"], box["width"], box["height"]] if box else None
         geom["font_size"] = page.evaluate(
             "() => parseInt(getComputedStyle(document.querySelector('#clock')).fontSize, 10)")
-        pbox = page.locator("#power-phrase").bounding_box()
-        geom["phrase"] = [pbox["x"], pbox["y"], pbox["width"], pbox["height"]] if pbox else None
+        # v3.0-D4: the phrase box becomes the #power slot (the daemon draws
+        # the power segment into it); the status word sits right after it.
+        pbox = page.locator("#power").bounding_box()
+        geom["power"] = [pbox["x"], pbox["y"], pbox["width"], pbox["height"]] if pbox else None
         sbox = page.locator("#status").bounding_box()
         geom["status"] = [sbox["x"], sbox["y"], sbox["width"], sbox["height"]] if sbox else None
         geom["status_font_size"] = page.evaluate(
@@ -324,10 +326,10 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
             # baseline. Both from measured boxes and canvas ink metrics, so the
             # word sits on the phrase's line instead of near it.
             asc, desc = (geom.get("ink") or [0, 0])
-            pb = geom.get("phrase")
+            pb = geom.get("power")
             if pb:
                 baseline = pb[1] + pb[3] - desc
-                x0 = pb[0] + pb[2] + 10  # the gap after the phrase
+                x0 = pb[0] + pb[2] + 10  # the gap after the power slot
                 y0 = baseline - asc
             else:
                 sx, sy, sw, sh = geom["status"]
@@ -336,6 +338,21 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
             px, py, pw2, ph2 = to_panel_rect(scells, rotate, w, h)
             cj["status"] = {"x": px, "y": py, "w": pw2, "h": ph2}
             cj["status_cw"], cj["status_ch"] = scw, sch
+            # v3.0-D4: the power segment — horizontal cells inside the
+            # reserved slot, baseline-exact like the status word. The slot is
+            # sized for the longest word ("Battery · NN%", 12 cells).
+            pw_box = geom.get("power")
+            if pw_box and sfont:
+                cx0 = pw_box[0] + 2
+                cy0 = (pw_box[1] + pw_box[3] - desc) - asc
+                pcells = (cx0, cy0, 14 * scw, sch)
+                ppx, ppy, ppw, pph = to_panel_rect(pcells, rotate, w, h)
+                cj["footer"] = {
+                    "power_rect": [ppx, ppy, ppw, pph],
+                    "cw": scw,
+                    "ch": sch,
+                    "cols": 14,
+                }
         (out_dir / "clock.json").write_text(json.dumps(cj, indent=2) + "\n", "utf-8")
     # notes.json (item 6): quadrant + chips in PANEL coordinates for the
     # tabloid-notes daemon. Written when [pen] is enabled and both boxes measured.
