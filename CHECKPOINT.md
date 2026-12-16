@@ -1,4 +1,19 @@
-# CHECKPOINT — v2.0 feature-complete (2026-12-16, branch rm1-dashboard)
+# CHECKPOINT — v2.1.0 shipped (2026-12-16, tag v2.1.0, branch rm1-dashboard)
+
+## v2.1.0
+- Daily quote moved under the masthead greeting (full sentence + author on
+  one line; it was being cut off in its own box).
+- Hong Kong Markets widget in the old quote box: Hang Seng + configurable HK
+  basket (`[finance] symbols`, Yahoo chart endpoint, no key), price + ▲/▼
+  day change, refreshed by the 30-min scheduled push; offline = last cache
+  with age. Source: unremarkable/sources/finance.py.
+- unremarkable/http.py RENAMED to webget.py — a module named http.py inside
+  the package shadowed the stdlib whenever the package dir hit sys.path
+  (uv editable reinstalls trigger it): `import urllib.request` then fails
+  with "'http' is not a package".
+- Tests updated to the v2.1 contracts (chips include erase+refresh; the
+  refresh chip is a footer chip, outside the notes bar; masthead quote shows
+  author only). 111 Python + 19+12+23 Go all green.
 
 ## State: SHIPPED
 All v2.0 items live on the tablet: daily quote, Wi-Fi footer icon, comic
