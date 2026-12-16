@@ -665,17 +665,18 @@ func (d *notesDaemon) pageChanged() {
 func (d *notesDaemon) toggle() {
 	if d.writing {
 		d.writing = false
+		// Un-invert only the ACTIVE chip: exactly one is inverted at a time
+		// (draw when drawing, erase when erasing).
 		if d.erasing {
 			d.erasing = false
 			if r, ok := d.geometry.Chips["erase"]; ok {
-				_ = d.painter.invertChip(r) // un-invert on the way out
+				_ = d.painter.invertChip(r)
 			}
+		} else if r, ok := d.geometry.Chips["draw"]; ok {
+			_ = d.painter.invertChip(r)
 		}
 		if err := d.painter.restoreQuad(); err != nil {
 			log.Printf("notes: restore failed: %v", err)
-		}
-		if r, ok := d.geometry.Chips["draw"]; ok {
-			_ = d.painter.invertChip(r) // un-invert
 		}
 		log.Printf("notes: note mode off")
 		return
@@ -739,6 +740,12 @@ func (d *notesDaemon) handle(act action, pt point) {
 		}
 		d.erasing = !d.erasing
 		if r, ok := d.geometry.Chips["erase"]; ok {
+			_ = d.painter.invertChip(r)
+		}
+		// The draw chip doubles as the "note mode on" indicator: while erase
+		// is the active mode it must step back (only ONE active chip at a
+		// time — two inverted chips read as "stuck").
+		if r, ok := d.geometry.Chips["draw"]; ok {
 			_ = d.painter.invertChip(r)
 		}
 		log.Printf("notes: erase mode %v", d.erasing)
