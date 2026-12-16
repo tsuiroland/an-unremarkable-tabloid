@@ -346,19 +346,20 @@ type painter struct {
 	fb      *epdc.FB
 	quad    rect
 	buf     *image.Gray // bounds start at (quad.X, quad.Y): absolute coordinates
-	saved   *image.Gray // pixels beneath, captured on entering note mode
 	pending image.Rectangle
 	lastFl  time.Time
 	now     func() time.Time
 	// inflight is the marker of the last submitted-but-unwaited update (the
 	// flusher keeps one update ahead of its completion wait).
 	inflight uint32
-	// chipSnaps holds each chip's pristine pixels (captured lazily after a
-	// page push, when chips are always un-inverted). Highlighting writes the
-	// INVERTED snapshot, un-highlighting the ORIGINAL — never invert what is
-	// on screen: the RGB565 round trip drifts anti-aliased grays and a few
-	// toggles wash the chip out.
+	// chipSnaps holds each chip's pristine pixels (captured from the pushed
+	// PNG at startup and page change). Highlighting writes a washed copy,
+	// un-highlighting the pristine — never transform what is on screen.
 	chipSnaps map[string]*image.Gray
+	// pristineQuad is the writing quadrant's pixels from the pushed PNG:
+	// leaving note mode restores THIS (the old fb save/restore re-saved
+	// its own corrupted output and turned the strip permanently black).
+	pristineQuad *image.Gray
 
 	// mu guards buf/pending/lastFl: ink dots are painted on the event
 	// goroutine while a dedicated flusher goroutine writes buf to the panel,
@@ -540,50 +541,44 @@ func (pt *painter) repaint(quad rect, strokes []stroke) error {
 	}, epdc.WaveGC16, epdc.ModePartial)
 }
 
-// saveQuad captures the pixels beneath the quadrant.
-func (pt *painter) saveQuad() error {
-	g, err := pt.fb.ReadRect(pt.quad.Y, pt.quad.X, pt.quad.W, pt.quad.H)
-	if err != nil {
-		return err
-	}
-	pt.saved = g
-	return nil
-}
-
-// restoreQuad puts the saved pixels back (leaving note mode).
+// restoreQuad puts the PRISTINE (pushed-PNG) quadrant pixels back when
+// leaving note mode. There is no save step anymore: the PNG is the source
+// of truth, so a corrupted screen can never propagate into the next restore.
 func (pt *painter) restoreQuad() error {
-	if pt.saved == nil {
-		return nil
+	pt.mu.Lock()
+	g := pt.pristineQuad
+	pt.mu.Unlock()
+	if g == nil {
+		return fmt.Errorf("no pristine quad snapshot (page not pushed?)")
 	}
-	if err := pt.fb.WriteRect(pt.saved, pt.quad.Y, pt.quad.X); err != nil {
+	if err := pt.fb.WriteRect(g, pt.quad.Y, pt.quad.X); err != nil {
 		return err
 	}
-	pt.saved = nil
 	return pt.fb.Update(epdc.Rect{
 		Top: uint32(pt.quad.Y), Left: uint32(pt.quad.X),
 		Width: uint32(pt.quad.W), Height: uint32(pt.quad.H),
 	}, epdc.WaveGC16, epdc.ModePartial)
 }
 
-// snapshotChips captures every chip's pristine pixels FROM THE PUSHED PNG —
-// never from the framebuffer, whose chip state depends on timing (the
-// daemon's startup and page-change ticks raced the push's paint and twice
-// snapshotted already-highlighted chips, making them permanently black).
-func (pt *painter) snapshotChips(chips map[string]rect, pngPath string) {
+// snapshotPage captures the pristine pixels for the chips AND the writing
+// quadrant FROM THE PUSHED PNG — never from the framebuffer, whose state
+// depends on timing (fb captures raced the push's paint and twice
+// snapshotted black/already-highlighted pixels; a poisoned strip restore
+// then re-saved itself black forever).
+func (pt *painter) snapshotPage(chips map[string]rect, quad rect, pngPath string) {
 	f, err := os.Open(pngPath)
 	if err != nil {
-		log.Printf("notes: chip snapshots unavailable (%v)", err)
+		log.Printf("notes: page snapshot unavailable (%v)", err)
 		return
 	}
 	img, _, err := image.Decode(f)
 	f.Close()
 	if err != nil {
-		log.Printf("notes: chip snapshots unavailable: decode %s: %v", pngPath, err)
+		log.Printf("notes: page snapshot unavailable: decode %s: %v", pngPath, err)
 		return
 	}
 	b := img.Bounds()
-	snaps := map[string]*image.Gray{}
-	for name, r := range chips {
+	crop := func(r rect) *image.Gray {
 		g := image.NewGray(image.Rect(r.X, r.Y, r.X+r.W, r.Y+r.H))
 		for y := r.Y; y < r.Y+r.H; y++ {
 			for x := r.X; x < r.X+r.W; x++ {
@@ -592,10 +587,15 @@ func (pt *painter) snapshotChips(chips map[string]rect, pngPath string) {
 				}
 			}
 		}
-		snaps[name] = g
+		return g
+	}
+	snaps := map[string]*image.Gray{}
+	for name, r := range chips {
+		snaps[name] = crop(r)
 	}
 	pt.mu.Lock()
 	pt.chipSnaps = snaps
+	pt.pristineQuad = crop(quad)
 	pt.mu.Unlock()
 }
 
@@ -690,12 +690,11 @@ func (d *notesDaemon) pageChanged() {
 	if st, err := os.Stat(d.path("dashboard.png")); err == nil {
 		if !st.ModTime().Equal(d.pageMod) {
 			d.pageMod = st.ModTime()
-			d.painter.snapshotChips(d.geometry.Chips, d.path("dashboard.png")) // fresh page: pristine chips again
+			d.painter.snapshotPage(d.geometry.Chips, d.geometry.Quadrant, d.path("dashboard.png")) // fresh page: pristine chips + quad
 			d.painter.inflight = 0                    // the panel was fully repainted by the push
 			if d.writing {
 				d.writing = false
 				d.erasing = false
-				d.painter.saved = nil // the page is new; restoring old pixels would corrupt it
 				log.Printf("notes: page pushed; note mode reset (strokes kept on disk)")
 			}
 		}
@@ -733,10 +732,6 @@ func (d *notesDaemon) toggle() {
 			log.Printf("notes: restore failed: %v", err)
 		}
 		log.Printf("notes: note mode off")
-		return
-	}
-	if err := d.painter.saveQuad(); err != nil {
-		log.Printf("notes: cannot save the quadrant: %v", err)
 		return
 	}
 	d.writing = true
@@ -834,7 +829,7 @@ func (d *notesDaemon) handle(act action, pt point) {
 			// The pen landed on the writing area: turn note mode on in place.
 			d.toggle()
 			if !d.writing {
-				return // saveQuad failed — wait for the next touch
+				return // note mode could not turn on
 			}
 			log.Printf("notes: writing on (stroke in quadrant)")
 		}
@@ -1012,7 +1007,7 @@ func main() {
 	// Capture the chips' pristine pixels NOW: the push painted the page just
 	// before starting this daemon, so the chips are un-highlighted. Never
 	// snapshot lazily during use — the screen may hold a highlighted chip.
-	d.painter.snapshotChips(geom.Chips, d.path("dashboard.png"))
+	d.painter.snapshotPage(geom.Chips, geom.Quadrant, d.path("dashboard.png"))
 
 	inf, err := os.Open(dev)
 	if err != nil {
