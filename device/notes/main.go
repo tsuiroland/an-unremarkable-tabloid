@@ -452,6 +452,7 @@ func (pt *painter) flush(minInterval time.Duration) error {
 	pt.pending = image.Rectangle{}
 	pt.lastFl = pt.now()
 	pt.mu.Unlock()
+	t0 := time.Now()
 	if err := pt.fb.WriteRect(sub, r.Min.Y, r.Min.X); err != nil {
 		return err
 	}
@@ -470,6 +471,7 @@ func (pt *painter) flush(minInterval time.Duration) error {
 	}
 	pt.fb.Wait(pt.inflight)
 	pt.inflight = m
+	log.Printf("notes: flush %dx%d took %v", r.Dx(), r.Dy(), time.Since(t0))
 	return nil
 }
 
@@ -891,7 +893,12 @@ func main() {
 				if !d.writing {
 					continue
 				}
-				if err := d.painter.flush(20 * time.Millisecond); err != nil {
+				// Gate to the panel's own pace (~165ms per DU update, measured
+				// 2026-12-16): each flush then carries ~one update-time of ink
+				// and the display keeps up with fast strokes instead of
+				// accumulating a growing trail (20ms gates carried 2-4 dots
+				// per update = 5x behind the pen).
+				if err := d.painter.flush(160 * time.Millisecond); err != nil {
 					log.Printf("notes: flush failed: %v", err)
 				}
 			case <-repaintReq:
