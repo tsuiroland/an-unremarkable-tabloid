@@ -206,19 +206,28 @@ func TestSecondTapWhileStrokingIsIgnored(t *testing.T) {
 	p.step(ev(evAbs, absY, 600))
 	p.step(ev(evKey, btnToolPen, 1))
 	p.step(ev(evKey, btnTouch, 1))
-	p.step(ev(evAbs, absX, 60)) // move over the undo chip while the tip is down
-	act, pt := p.step(ev(evSyn, synReport, 0)) // the complete sample (raw (60,600))
-	if act != actStrokeMove {
-		t.Fatalf("mid-stroke move = %v, want actStrokeMove", act)
+	// Walk raw X down to the undo-chip band in spike-safe steps (<=80 panel
+	// px per sample: the raw X 400->60 span is 170 panel px).
+	var pt point
+	for _, x := range []int32{320, 230, 150, 60} {
+		p.step(ev(evAbs, absX, x))
+		act, mpt := p.step(ev(evSyn, synReport, 0)) // one complete sample
+		if act != actStrokeMove {
+			t.Fatalf("mid-stroke move (rawX %d) = %v, want actStrokeMove", x, act)
+		}
+		pt = mpt
 	}
 	// the point is mid-quadrant ink, not a chip action: taps fire on touch-down only
 	if pt.X != 300 || pt.Y != 30 { // raw (60,600) -> panel (300,30)
 		t.Fatalf("move point = (%d,%d), want (300,30)", pt.X, pt.Y)
 	}
-	p.step(ev(evAbs, absY, 880))
-	act, _ = p.step(ev(evSyn, synReport, 0)) // the next complete sample
-	if act != actStrokeMove {
-		t.Fatalf("second sample mid-stroke = %v, want actStrokeMove", act)
+	p.step(ev(evAbs, absY, 660)) // a small continued move (spike-safe)
+	act2, pt2 := p.step(ev(evSyn, synReport, 0)) // the next complete sample
+	if act2 != actStrokeMove {
+		t.Fatalf("second sample mid-stroke = %v, want actStrokeMove", act2)
+	}
+	if pt2.X != 330 || pt2.Y != 30 {
+		t.Fatalf("second sample point = (%d,%d), want (330,30)", pt2.X, pt2.Y)
 	}
 }
 

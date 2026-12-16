@@ -25,6 +25,7 @@ import (
 	"image"
 	"image/color"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -189,8 +190,13 @@ type penState struct {
 	// OffPY/ScalePY carry the fbY mirror (ScalePY < 0).
 	OffPX, ScalePX float64
 	OffPY, ScalePY float64
-	MaxPressure      int32
-	Writing          bool // note mode on: the quadrant is a writing surface
+	MaxPressure int32
+	Writing     bool // note mode on: the quadrant is a writing surface
+
+	// Spike-filter reference: the last accepted ink point of the current
+	// stroke (reset at stroke start; haveLast false before the first).
+	lastPX, lastPY int
+	haveLast       bool
 
 	near     bool // BTN_TOOL_PEN 1: the pen is in range
 	touching bool // BTN_TOUCH 1: the tip is on the glass
@@ -219,6 +225,11 @@ const (
 	actStrokeMove
 	actStrokeEnd
 )
+
+// spikeMax is the largest panel-pixel jump accepted between consecutive pen
+// samples (a genuine fast flick tops out ~40px per sample on this panel;
+// the Wacom's occasional wild samples jump far past that).
+const spikeMax = 80
 
 // step consumes one event and returns the action plus, for stroke actions,
 // the panel-space point and pressure width.
@@ -259,6 +270,7 @@ func (p *penState) step(ev evdevEvent) (action, point) {
 					// tapped-not-aimed pen, ink should appear. Note mode turns
 					// on in handle().
 					p.stroking = true
+					p.lastPX, p.lastPY, p.haveLast = px, py, true // spike reference starts at the touch-down
 					return actStrokeStart, point{X: px, Y: py, W: p.penWidth()}
 				}
 			} else if ev.Value == 0 && p.touching {
@@ -287,6 +299,18 @@ func (p *penState) step(ev evdevEvent) (action, point) {
 	case evSyn:
 		if ev.Code == synReport && p.stroking && p.touching {
 			px, py := p.panel()
+			// Spike filter: the Wacom occasionally reports one wild sample
+			// (observed: a 74px jump mid-stroke, and hooks at pen-down).
+			// A genuine fast flick tops out ~40px per sample on this panel,
+			// so anything past spikeMax is dropped WITHOUT moving the
+			// reference — the next true sample continues the real path.
+			if p.haveLast {
+				dx, dy := px-p.lastPX, py-p.lastPY
+				if dx*dx+dy*dy > spikeMax*spikeMax {
+					return actNone, point{}
+				}
+			}
+			p.lastPX, p.lastPY, p.haveLast = px, py, true
 			return actStrokeMove, point{X: px, Y: py, W: p.penWidth()}
 		}
 	}
@@ -383,16 +407,33 @@ func (pt *painter) paintDot(x, y, w int) {
 }
 
 func (pt *painter) paintDotLocked(x, y, w int) {
-	half := w / 2
-	c := color.Gray{Y: 0}
-	for dy := -half; dy <= w-1-half; dy++ {
-		for dx := -half; dx <= w-1-half; dx++ {
+	// Round brush with a one-pixel anti-aliased edge: the core is solid
+	// black, the ring falls off through DU's gray levels. Dots only ever
+	// DARKEN (min blend) so overlapping stamps along a stroke never lighten
+	// earlier ink.
+	r := float64(w)/2 + 0.5
+	inner := r - 1
+	for dy := -int(r); dy <= int(r); dy++ {
+		for dx := -int(r); dx <= int(r); dx++ {
 			px, py := x+dx, y+dy
 			if px < pt.quad.X+borderPx || px >= pt.quad.X+pt.quad.W-borderPx ||
 				py < pt.quad.Y+borderPx || py >= pt.quad.Y+pt.quad.H-borderPx {
 				continue // keep the border and never bleed outside the quadrant
 			}
-			pt.buf.SetGray(px, py, c)
+			d := math.Sqrt(float64(dx*dx + dy*dy))
+			if d > r {
+				continue
+			}
+			var g uint8
+			switch {
+			case d <= inner:
+				g = 0
+			default:
+				g = uint8(255 * (d - inner)) // 0..255 across the edge band
+			}
+			if cur := pt.buf.GrayAt(px, py).Y; g < cur {
+				pt.buf.SetGray(px, py, color.Gray{Y: g})
+			}
 			if pt.pending.Empty() {
 				pt.pending = image.Rect(px, py, px+1, py+1)
 			} else {
@@ -452,7 +493,6 @@ func (pt *painter) flush(minInterval time.Duration) error {
 	pt.pending = image.Rectangle{}
 	pt.lastFl = pt.now()
 	pt.mu.Unlock()
-	t0 := time.Now()
 	if err := pt.fb.WriteRect(sub, r.Min.Y, r.Min.X); err != nil {
 		return err
 	}
@@ -471,7 +511,6 @@ func (pt *painter) flush(minInterval time.Duration) error {
 	}
 	pt.fb.Wait(pt.inflight)
 	pt.inflight = m
-	log.Printf("notes: flush %dx%d took %v", r.Dx(), r.Dy(), time.Since(t0))
 	return nil
 }
 
