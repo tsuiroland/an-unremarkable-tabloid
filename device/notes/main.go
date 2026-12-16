@@ -25,7 +25,7 @@ import (
 	"image"
 	"image/color"
 	"log"
-	"math"
+	
 	"os"
 	"path/filepath"
 	"strings"
@@ -227,9 +227,10 @@ const (
 )
 
 // spikeMax is the largest panel-pixel jump accepted between consecutive pen
-// samples (a genuine fast flick tops out ~40px per sample on this panel;
-// the Wacom's occasional wild samples jump far past that).
-const spikeMax = 80
+// samples. The user's genuine fast strokes reach ~75px per sample (measured
+// 2026-12-16), so the filter only catches the Wacom's truly wild samples
+// (200px+ teleport hooks), not real fast motion.
+const spikeMax = 150
 
 // step consumes one event and returns the action plus, for stroke actions,
 // the panel-space point and pressure width.
@@ -407,33 +408,22 @@ func (pt *painter) paintDot(x, y, w int) {
 }
 
 func (pt *painter) paintDotLocked(x, y, w int) {
-	// Round brush with a one-pixel anti-aliased edge: the core is solid
-	// black, the ring falls off through DU's gray levels. Dots only ever
-	// DARKEN (min blend) so overlapping stamps along a stroke never lighten
-	// earlier ink.
+	// Round HARD-edged brush: a distance test instead of a square, but pure
+	// black/white only — the anti-aliased gray edge forced DU onto its slow
+	// grayscale path (visibly laggier); pure B/W keeps the fast pass while
+	// the roundness still removes the square-dot jaggies.
 	r := float64(w)/2 + 0.5
-	inner := r - 1
 	for dy := -int(r); dy <= int(r); dy++ {
 		for dx := -int(r); dx <= int(r); dx++ {
+			if dx*dx+dy*dy > int(r*r) {
+				continue
+			}
 			px, py := x+dx, y+dy
 			if px < pt.quad.X+borderPx || px >= pt.quad.X+pt.quad.W-borderPx ||
 				py < pt.quad.Y+borderPx || py >= pt.quad.Y+pt.quad.H-borderPx {
 				continue // keep the border and never bleed outside the quadrant
 			}
-			d := math.Sqrt(float64(dx*dx + dy*dy))
-			if d > r {
-				continue
-			}
-			var g uint8
-			switch {
-			case d <= inner:
-				g = 0
-			default:
-				g = uint8(255 * (d - inner)) // 0..255 across the edge band
-			}
-			if cur := pt.buf.GrayAt(px, py).Y; g < cur {
-				pt.buf.SetGray(px, py, color.Gray{Y: g})
-			}
+			pt.buf.SetGray(px, py, color.Gray{Y: 0})
 			if pt.pending.Empty() {
 				pt.pending = image.Rect(px, py, px+1, py+1)
 			} else {
