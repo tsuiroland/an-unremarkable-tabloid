@@ -22,6 +22,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"image"
 	"image/color"
 	"log"
@@ -563,21 +564,30 @@ func (pt *painter) restoreQuad() error {
 	}, epdc.WaveGC16, epdc.ModePartial)
 }
 
+// snapshotChips captures every chip's pristine pixels. Called eagerly at
+// daemon startup and after each page push — the page is freshly painted
+// then, so the chips are guaranteed un-highlighted. (A lazy capture during
+// use once snapshotted an already-inverted chip and made it permanently
+// black.)
+func (pt *painter) snapshotChips(chips map[string]rect) {
+	snaps := map[string]*image.Gray{}
+	for name, r := range chips {
+		if g, err := pt.fb.ReadRect(r.Y, r.X, r.W, r.H); err == nil {
+			snaps[name] = g
+		} else {
+			log.Printf("notes: chip %s snapshot failed: %v", name, err)
+		}
+	}
+	pt.chipSnaps = snaps
+}
+
 // setChip shows the chip name active (a light gray wash behind it — the
 // text stays black and readable; a full pixel inversion was harsh and
 // illegible at this size) or normal (its pristine pixels).
 func (pt *painter) setChip(name string, r rect, active bool) error {
 	g, ok := pt.chipSnaps[name]
 	if !ok || g == nil {
-		snap, err := pt.fb.ReadRect(r.Y, r.X, r.W, r.H)
-		if err != nil {
-			return err
-		}
-		if pt.chipSnaps == nil {
-			pt.chipSnaps = map[string]*image.Gray{}
-		}
-		pt.chipSnaps[name] = snap
-		g = snap // assign, never := — a shadowed g here left the outer one nil (first-tap panic)
+		return fmt.Errorf("no pristine snapshot for chip %q", name)
 	}
 	out := g
 	if active {
@@ -662,8 +672,8 @@ func (d *notesDaemon) pageChanged() {
 	if st, err := os.Stat(d.path("dashboard.png")); err == nil {
 		if !st.ModTime().Equal(d.pageMod) {
 			d.pageMod = st.ModTime()
-			d.painter.chipSnaps = nil // new page pixels: re-snapshot on next use
-			d.painter.inflight = 0    // the panel was fully repainted by the push
+			d.painter.snapshotChips(d.geometry.Chips) // fresh page: pristine chips again
+			d.painter.inflight = 0                    // the panel was fully repainted by the push
 			if d.writing {
 				d.writing = false
 				d.erasing = false
@@ -981,6 +991,10 @@ func main() {
 		OffPX: mapOffPX, ScalePX: scalePX, OffPY: mapOffPY, ScalePY: scalePY,
 		MaxPressure: maxPressure, Writing: false,
 	}
+	// Capture the chips' pristine pixels NOW: the push painted the page just
+	// before starting this daemon, so the chips are un-highlighted. Never
+	// snapshot lazily during use — the screen may hold a highlighted chip.
+	d.painter.snapshotChips(geom.Chips)
 
 	inf, err := os.Open(dev)
 	if err != nil {
