@@ -318,17 +318,18 @@ func (p *penState) step(ev evdevEvent) (action, point) {
 	return actNone, point{}
 }
 
-// penWidth maps pressure to an ink width. Raw pressure is noisy on this
-// digitizer — per-dot 1..4 flicker makes lines look ragged — so the width is
-// quantized to two buckets (thin/thick) like stock notes' fixed pen.
+// penWidth maps pressure to an ink width. A mechanical-pencil line for the
+// small dashboard strip: 1px at light pressure, 2px when pressed hard —
+// thin and constant like stock notes' pencil, and pure B/W so DU stays on
+// its fast path (gray anti-aliasing was measurably laggier).
 func (p *penState) penWidth() int {
 	if p.MaxPressure <= 0 {
-		return 2
+		return 1
 	}
 	if float64(p.pressure) < 0.35*float64(p.MaxPressure) {
-		return 2
+		return 1
 	}
-	return 3
+	return 2
 }
 
 // ---- painter (fb-backed; faked in tests) ----

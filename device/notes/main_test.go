@@ -156,8 +156,8 @@ func TestStrokeLifecycle(t *testing.T) {
 	if act != actStrokeStart {
 		t.Fatalf("touch-down inside the quadrant = %v, want actStrokeStart", act)
 	}
-	if startPt.X != 300 || startPt.Y != 200 || startPt.W != 2 {
-		t.Fatalf("stroke start = %v, want (300,200) w=2 (quantized width)", startPt)
+	if startPt.X != 300 || startPt.Y != 200 || startPt.W != 1 {
+		t.Fatalf("stroke start = %v, want (300,200) w=1 (pencil width)", startPt)
 	}
 	// With SYN-gated ink the first report IS the first ink point (same
 	// coordinates as the start, since nothing moved yet).
@@ -177,8 +177,8 @@ func TestStrokeLifecycle(t *testing.T) {
 	if pt.X != 250 || pt.Y != 250 {
 		t.Fatalf("move point = (%d,%d), want (250,250)", pt.X, pt.Y)
 	}
-	if pt.W != 3 { // 1024/2047 = 50% >= 35% -> thick bucket
-		t.Fatalf("pressure width = %d, want 3", pt.W)
+	if pt.W != 2 { // 1024/2047 = 50% >= 35% -> pressed-hard pencil
+		t.Fatalf("pressure width = %d, want 2", pt.W)
 	}
 	if act, _ := p.step(ev(evKey, btnTouch, 0)); act != actStrokeEnd {
 		t.Fatalf("lift = %v, want actStrokeEnd", act)
