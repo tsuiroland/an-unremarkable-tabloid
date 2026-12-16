@@ -28,6 +28,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -318,6 +319,11 @@ type painter struct {
 	pending image.Rectangle
 	lastFl  time.Time
 	now     func() time.Time
+
+	// mu guards buf/pending/lastFl: ink dots are painted on the event
+	// goroutine while a dedicated flusher goroutine writes buf to the panel,
+	// so a slow EPDC completion wait never delays the pen.
+	mu sync.Mutex
 }
 
 func newPainter(fb *epdc.FB, quad rect) *painter {
@@ -330,16 +336,28 @@ func newPainter(fb *epdc.FB, quad rect) *painter {
 }
 
 func (pt *painter) clearWhite() {
+	pt.mu.Lock()
+	pt.clearWhiteLocked()
+	pt.mu.Unlock()
+}
+
+func (pt *painter) clearWhiteLocked() {
 	g := color.Gray{Y: 255}
 	for y := pt.quad.Y; y < pt.quad.Y+pt.quad.H; y++ {
 		for x := pt.quad.X; x < pt.quad.X+pt.quad.W; x++ {
 			pt.buf.SetGray(x, y, g)
 		}
 	}
-	pt.drawBorder()
+	pt.drawBorderLocked()
 }
 
 func (pt *painter) drawBorder() {
+	pt.mu.Lock()
+	pt.drawBorderLocked()
+	pt.mu.Unlock()
+}
+
+func (pt *painter) drawBorderLocked() {
 	c := color.Gray{Y: 90}
 	x1, y1 := pt.quad.X+pt.quad.W-1, pt.quad.Y+pt.quad.H-1
 	for i := 0; i < borderPx; i++ {
@@ -356,6 +374,12 @@ func (pt *painter) drawBorder() {
 
 // paintDot stamps one ink dot (a w x w square centred on the point).
 func (pt *painter) paintDot(x, y, w int) {
+	pt.mu.Lock()
+	pt.paintDotLocked(x, y, w)
+	pt.mu.Unlock()
+}
+
+func (pt *painter) paintDotLocked(x, y, w int) {
 	half := w / 2
 	c := color.Gray{Y: 0}
 	for dy := -half; dy <= w-1-half; dy++ {
@@ -377,32 +401,46 @@ func (pt *painter) paintDot(x, y, w int) {
 
 // segment paints a line from a to b (Bresenham steps with ink dots).
 func (pt *painter) segment(a, b point, w int) {
+	pt.mu.Lock()
+	pt.segmentLocked(a, b, w)
+	pt.mu.Unlock()
+}
+
+func (pt *painter) segmentLocked(a, b point, w int) {
 	dx, dy := abs(b.X-a.X), abs(b.Y-a.Y)
 	steps := max(dx, dy)
 	if steps == 0 {
-		pt.paintDot(a.X, a.Y, w)
+		pt.paintDotLocked(a.X, a.Y, w)
 		return
 	}
 	for i := 0; i <= steps; i++ {
 		x := a.X + (b.X-a.X)*i/steps
 		y := a.Y + (b.Y-a.Y)*i/steps
-		pt.paintDot(x, y, w)
+		pt.paintDotLocked(x, y, w)
 	}
 }
 
 // flush writes the accumulated dirty bbox to the framebuffer and asks the
 // EPDC for a fast partial update, but never more often than minInterval.
+// Safe to call from the flusher goroutine while the event loop paints: the
+// state is taken under the mutex, the EPDC wait happens outside it.
 func (pt *painter) flush(minInterval time.Duration) error {
+	pt.mu.Lock()
 	if pt.pending.Empty() {
+		pt.mu.Unlock()
 		return nil
 	}
 	if pt.now().Sub(pt.lastFl) < minInterval {
+		pt.mu.Unlock()
 		return nil // the bbox keeps accumulating; the next event flushes it
 	}
 	// a little bleed around the ink for the partial update's edges
 	r := image.Rect(pt.pending.Min.X-2, pt.pending.Min.Y-2, pt.pending.Max.X+3, pt.pending.Max.Y+3)
 	r = r.Intersect(pt.buf.Bounds())
 	sub := pt.buf.SubImage(r).(*image.Gray)
+	pt.pending = image.Rectangle{}
+	pt.lastFl = pt.now()
+	pt.mu.Unlock()
 	if err := pt.fb.WriteRect(sub, r.Min.Y, r.Min.X); err != nil {
 		return err
 	}
@@ -414,21 +452,21 @@ func (pt *painter) flush(minInterval time.Duration) error {
 	}, epdc.WaveA2, epdc.ModePartial); err != nil {
 		return err
 	}
-	pt.pending = image.Rectangle{}
-	pt.lastFl = pt.now()
 	return nil
 }
 
 // repaint rewrites the whole quadrant (white, border, all strokes) with one
 // grey-keeping GC16 update: used on enter, undo and clear.
 func (pt *painter) repaint(quad rect, strokes []stroke) error {
-	pt.clearWhite()
+	pt.mu.Lock()
+	defer pt.mu.Unlock()
+	pt.clearWhiteLocked()
 	for _, s := range strokes {
 		for i := 1; i < len(s.Points); i++ {
-			pt.segment(s.Points[i-1], s.Points[i], s.Points[i].W)
+			pt.segmentLocked(s.Points[i-1], s.Points[i], s.Points[i].W)
 		}
 		if len(s.Points) == 1 {
-			pt.paintDot(s.Points[0].X, s.Points[0].Y, s.Points[0].W)
+			pt.paintDotLocked(s.Points[0].X, s.Points[0].Y, s.Points[0].W)
 		}
 	}
 	if err := pt.fb.WriteRect(pt.buf, quad.Y, quad.X); err != nil {
@@ -809,8 +847,20 @@ func main() {
 
 	pageTicker := time.NewTicker(2 * time.Second)
 	defer pageTicker.Stop()
-	flushTicker := time.NewTicker(*flushEvery)
-	defer flushTicker.Stop()
+	// Dedicated flusher: paces ink updates to the panel (each Update
+	// waits for its completion marker) without ever blocking the pen.
+	go func() {
+		t := time.NewTicker(20 * time.Millisecond)
+		defer t.Stop()
+		for range t.C {
+			if !d.writing {
+				continue
+			}
+			if err := d.painter.flush(20 * time.Millisecond); err != nil {
+				log.Printf("notes: flush failed: %v", err)
+			}
+		}
+	}()
 	for {
 		select {
 		case ev, ok := <-events:
@@ -830,12 +880,6 @@ func main() {
 			pen.Chips = d.geometry.Chips
 			pen.Quad = d.geometry.Quadrant
 			pen.NotesBar = d.geometry.NotesBar
-		case <-flushTicker.C:
-			if d.writing {
-				if err := d.painter.flush(*flushEvery); err != nil {
-					log.Printf("notes: flush failed: %v", err)
-				}
-			}
 		}
 	}
 }
