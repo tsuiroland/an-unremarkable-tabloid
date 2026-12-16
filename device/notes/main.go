@@ -1152,7 +1152,7 @@ func main() {
 				// with fast strokes. A/B 2026-12-16: 100ms felt worse than
 				// 160ms to the user (more, smaller updates = choppier look);
 				// 20ms gates carried 2-4 dots per update = 5x behind the pen.
-				if err := d.painter.flush(160 * time.Millisecond); err != nil {
+				if err := d.painter.flush(180 * time.Millisecond); err != nil {
 					log.Printf("notes: flush failed: %v", err)
 				}
 			case <-repaintReq:
