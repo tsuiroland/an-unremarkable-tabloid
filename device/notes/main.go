@@ -696,6 +696,7 @@ type notesDaemon struct {
 	geomMod     time.Time
 	repaint     chan struct{} // full repaints run on the flusher, never the pen loop
 	refresh     chan struct{} // ⌧ full-screen GC16 (ghost clearing), also on the flusher
+	eraseDirty  bool          // an eraser sweep changed strokes; saved at sweep end
 }
 
 // requestRepaint asks the flusher to redraw the whole quadrant; never blocks
@@ -774,9 +775,19 @@ func (d *notesDaemon) toggle() {
 	log.Printf("notes: note mode on (%d strokes on disk)", len(d.strokes))
 }
 
-// eraseRadiusPx is how close the pen must come to a stroke's points to erase
-// it (stroke-level eraser: touch a word, the whole stroke goes).
-const eraseRadiusPx = 14
+// maxStrokes caps the on-disk stroke list: the repaint cost grows with the
+// stroke count, and months of daily scribbles would eventually slow every
+// enter/undo/clear. The OLDEST strokes go (the newest notes are the ones
+// being read); 200 is far beyond a strip's worth of active scribbles.
+const maxStrokes = 200
+
+// trimStrokes keeps the newest maxStrokes strokes. Returns how many dropped.
+func trimStrokes(strokes []stroke) ([]stroke, int) {
+	if len(strokes) <= maxStrokes {
+		return strokes, 0
+	}
+	return strokes[len(strokes)-maxStrokes:], len(strokes) - maxStrokes
+}
 
 // setWritingMarker maintains $DIR/writing while note mode is on: the host's
 // scheduled pushes check it (like the busy marker) and defer themselves, so
@@ -794,34 +805,41 @@ func (d *notesDaemon) setWritingMarker(on bool) {
 	}
 }
 
-// eraseAt removes every stroke with a point within eraseRadiusPx of pt.
-// Returns how many strokes were removed.
-func (d *notesDaemon) eraseAt(pt point) int {
-	kept := d.strokes[:0]
-	removed := 0
+// eraseRadiusPx is the pixel eraser's radius: every stroke point within it
+// of the pen is removed, splitting strokes where a middle portion is erased.
+const eraseRadiusPx = 12
+
+// erasePixels removes every stroke point within eraseRadiusPx of pt. A
+// stroke crossing the eraser circle is split into its surviving pieces
+// (each becomes its own stroke — undo then removes one piece at a time).
+// Called per pen sample while erase mode is on, so the pen sweeps a path.
+// Returns true if anything changed.
+func (d *notesDaemon) erasePixels(pt point) bool {
+	r2 := eraseRadiusPx * eraseRadiusPx
+	changed := false
+	out := d.strokes[:0]
 	for _, s := range d.strokes {
-		hit := false
+		var cur []point
 		for _, p := range s.Points {
 			dx, dy := p.X-pt.X, p.Y-pt.Y
-			if dx*dx+dy*dy <= eraseRadiusPx*eraseRadiusPx {
-				hit = true
-				break
+			if dx*dx+dy*dy <= r2 {
+				if len(cur) > 0 {
+					out = append(out, stroke{Points: cur})
+					cur = nil
+				}
+				changed = true
+			} else {
+				cur = append(cur, p)
 			}
 		}
-		if hit {
-			removed++
-		} else {
-			kept = append(kept, s)
+		if len(cur) > 0 {
+			out = append(out, stroke{Points: cur})
 		}
 	}
-	if removed > 0 {
-		d.strokes = kept
-		if err := saveStrokes(d.strokesPath, d.strokes); err != nil {
-			log.Printf("notes: save failed: %v", err)
-		}
-		d.requestRepaint()
+	if changed {
+		d.strokes = out
 	}
-	return removed
+	return changed
 }
 
 func (d *notesDaemon) handle(act action, pt point) {
@@ -880,8 +898,9 @@ func (d *notesDaemon) handle(act action, pt point) {
 		log.Printf("notes: cleared")
 	case actStrokeStart:
 		if d.erasing {
-			if n := d.eraseAt(pt); n > 0 {
-				log.Printf("notes: erased %d strokes (%d left)", n, len(d.strokes))
+			if d.erasePixels(pt) {
+				d.eraseDirty = true
+				d.requestRepaint()
 			}
 			return
 		}
@@ -897,8 +916,9 @@ func (d *notesDaemon) handle(act action, pt point) {
 		d.painter.paintDot(pt.X, pt.Y, pt.W)
 	case actStrokeMove:
 		if d.erasing {
-			if n := d.eraseAt(pt); n > 0 {
-				log.Printf("notes: erased %d strokes (%d left)", n, len(d.strokes))
+			if d.erasePixels(pt) {
+				d.eraseDirty = true
+				d.requestRepaint()
 			}
 			return
 		}
@@ -913,8 +933,22 @@ func (d *notesDaemon) handle(act action, pt point) {
 		cur.Points = append(cur.Points, pt)
 		d.painter.segment(prev, pt, pt.W)
 	case actStrokeEnd:
+		if d.erasing {
+			// one save per eraser sweep, not per sample
+			if d.eraseDirty {
+				if err := saveStrokes(d.strokesPath, d.strokes); err != nil {
+					log.Printf("notes: save failed: %v", err)
+				}
+				d.eraseDirty = false
+			}
+			return
+		}
 		if !d.writing || len(d.strokes) == 0 {
 			return
+		}
+		if trimmed, dropped := trimStrokes(d.strokes); dropped > 0 {
+			d.strokes = trimmed
+			log.Printf("notes: stroke cap reached, dropped the %d oldest (keeping %d)", dropped, maxStrokes)
 		}
 		if err := saveStrokes(d.strokesPath, d.strokes); err != nil {
 			log.Printf("notes: save failed: %v", err)

@@ -368,26 +368,59 @@ func TestEraseChipTogglesEraseMode(t *testing.T) {
 	}
 }
 
-func TestEraseAtRemovesHitStrokesOnly(t *testing.T) {
+func TestErasePixelsSplitsStrokesAndSparesFarOnes(t *testing.T) {
 	d := &notesDaemon{
 		strokes: []stroke{
-			{Points: []point{{X: 300, Y: 300}, {X: 320, Y: 305}}},
+			// a horizontal stroke through x=300..400 at y=300
+			{Points: []point{{X: 300, Y: 300}, {X: 320, Y: 300}, {X: 340, Y: 300},
+				{X: 360, Y: 300}, {X: 380, Y: 300}, {X: 400, Y: 300}}},
 			{Points: []point{{X: 700, Y: 500}}},
 		},
 		repaint: make(chan struct{}, 1),
 	}
-	// touch near the first stroke: it goes, the far one stays
-	if n := d.eraseAt(point{X: 305, Y: 302}); n != 1 {
-		t.Fatalf("eraseAt near stroke 1 removed %d, want 1", n)
+	// erase at (350,300): the middle points go, the stroke SPLITS in two
+	if !d.erasePixels(point{X: 350, Y: 300}) {
+		t.Fatal("erasePixels reported no change on a hit")
 	}
-	if len(d.strokes) != 1 || d.strokes[0].Points[0].X != 700 {
-		t.Fatalf("surviving strokes wrong: %+v", d.strokes)
+	if len(d.strokes) != 3 {
+		t.Fatalf("strokes after split = %d, want 3 (two pieces + the far one): %+v", len(d.strokes), d.strokes)
 	}
-	// touching empty space removes nothing
-	if n := d.eraseAt(point{X: 50, Y: 50}); n != 0 {
-		t.Fatalf("eraseAt on empty space removed %d, want 0", n)
+	for _, s := range d.strokes {
+		for _, p := range s.Points {
+			dx, dy := p.X-350, p.Y-300
+			if dx*dx+dy*dy <= 12*12 {
+				t.Fatalf("a point inside the eraser circle survived: %+v", p)
+			}
+		}
 	}
-	if len(d.strokes) != 1 {
+	// r=12 at x=350 erases 340 and 360 (both 10 away); 380 survives
+	if d.strokes[0].Points[0].X != 300 || d.strokes[1].Points[0].X != 380 {
+		t.Fatalf("split pieces wrong: %+v", d.strokes)
+	}
+	// touching empty space changes nothing
+	if d.erasePixels(point{X: 50, Y: 50}) {
+		t.Fatal("erasePixels on empty space reported a change")
+	}
+	if len(d.strokes) != 3 {
 		t.Fatalf("strokes changed on empty erase: %+v", d.strokes)
+	}
+}
+
+func TestTrimStrokesKeepsTheNewest(t *testing.T) {
+	var st []stroke
+	for i := 0; i < maxStrokes+30; i++ {
+		st = append(st, stroke{Points: []point{{X: i, Y: 0}}})
+	}
+	kept, dropped := trimStrokes(st)
+	if dropped != 30 || len(kept) != maxStrokes {
+		t.Fatalf("trim: kept %d dropped %d, want %d/30", len(kept), dropped, maxStrokes)
+	}
+	if kept[0].Points[0].X != 30 || kept[len(kept)-1].Points[0].X != maxStrokes+29 {
+		t.Fatalf("trim kept the wrong end: first=%d last=%d", kept[0].Points[0].X, kept[len(kept)-1].Points[0].X)
+	}
+	// under the cap: untouched, zero dropped
+	k2, d2 := trimStrokes(st[:10])
+	if d2 != 0 || len(k2) != 10 {
+		t.Fatalf("under-cap trim changed the list: kept %d dropped %d", len(k2), d2)
 	}
 }
