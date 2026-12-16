@@ -351,6 +351,12 @@ type painter struct {
 	// inflight is the marker of the last submitted-but-unwaited update (the
 	// flusher keeps one update ahead of its completion wait).
 	inflight uint32
+	// chipSnaps holds each chip's pristine pixels (captured lazily after a
+	// page push, when chips are always un-inverted). Highlighting writes the
+	// INVERTED snapshot, un-highlighting the ORIGINAL — never invert what is
+	// on screen: the RGB565 round trip drifts anti-aliased grays and a few
+	// toggles wash the chip out.
+	chipSnaps map[string]*image.Gray
 
 	// mu guards buf/pending/lastFl: ink dots are painted on the event
 	// goroutine while a dedicated flusher goroutine writes buf to the panel,
@@ -557,19 +563,29 @@ func (pt *painter) restoreQuad() error {
 	}, epdc.WaveGC16, epdc.ModePartial)
 }
 
-// invertChip flips a chip rect's pixels (the note-mode indicator: the draw
-// chip reads inverted while writing). Pure pixel flipping — no daemon text.
-func (pt *painter) invertChip(r rect) error {
-	g, err := pt.fb.ReadRect(r.Y, r.X, r.W, r.H)
-	if err != nil {
-		return err
+// setChip shows the chip name highlighted (inverted) or normal.
+func (pt *painter) setChip(name string, r rect, inverted bool) error {
+	g, ok := pt.chipSnaps[name]
+	if !ok || g == nil {
+		g, err := pt.fb.ReadRect(r.Y, r.X, r.W, r.H)
+		if err != nil {
+			return err
+		}
+		if pt.chipSnaps == nil {
+			pt.chipSnaps = map[string]*image.Gray{}
+		}
+		pt.chipSnaps[name] = g
 	}
-	for y := r.Y; y < r.Y+r.H; y++ {
-		for x := r.X; x < r.X+r.W; x++ {
-			g.SetGray(x, y, color.Gray{Y: 255 - g.GrayAt(x, y).Y})
+	out := g
+	if inverted {
+		out = image.NewGray(g.Bounds())
+		for y := g.Bounds().Min.Y; y < g.Bounds().Max.Y; y++ {
+			for x := g.Bounds().Min.X; x < g.Bounds().Max.X; x++ {
+				out.SetGray(x, y, color.Gray{Y: 255 - g.GrayAt(x, y).Y})
+			}
 		}
 	}
-	if err := pt.fb.WriteRect(g, r.Y, r.X); err != nil {
+	if err := pt.fb.WriteRect(out, r.Y, r.X); err != nil {
 		return err
 	}
 	return pt.fb.Update(epdc.Rect{
@@ -639,8 +655,11 @@ func (d *notesDaemon) pageChanged() {
 	if st, err := os.Stat(d.path("dashboard.png")); err == nil {
 		if !st.ModTime().Equal(d.pageMod) {
 			d.pageMod = st.ModTime()
+			d.painter.chipSnaps = nil // new page pixels: re-snapshot on next use
+			d.painter.inflight = 0    // the panel was fully repainted by the push
 			if d.writing {
 				d.writing = false
+				d.erasing = false
 				d.painter.saved = nil // the page is new; restoring old pixels would corrupt it
 				log.Printf("notes: page pushed; note mode reset (strokes kept on disk)")
 			}
@@ -670,10 +689,10 @@ func (d *notesDaemon) toggle() {
 		if d.erasing {
 			d.erasing = false
 			if r, ok := d.geometry.Chips["erase"]; ok {
-				_ = d.painter.invertChip(r)
+				_ = d.painter.setChip("erase", r, false)
 			}
 		} else if r, ok := d.geometry.Chips["draw"]; ok {
-			_ = d.painter.invertChip(r)
+			_ = d.painter.setChip("draw", r, false)
 		}
 		if err := d.painter.restoreQuad(); err != nil {
 			log.Printf("notes: restore failed: %v", err)
@@ -688,7 +707,7 @@ func (d *notesDaemon) toggle() {
 	d.writing = true
 	d.requestRepaint()
 	if r, ok := d.geometry.Chips["draw"]; ok {
-		_ = d.painter.invertChip(r)
+		_ = d.painter.setChip("draw", r, true)
 	}
 	log.Printf("notes: note mode on (%d strokes on disk)", len(d.strokes))
 }
@@ -740,13 +759,13 @@ func (d *notesDaemon) handle(act action, pt point) {
 		}
 		d.erasing = !d.erasing
 		if r, ok := d.geometry.Chips["erase"]; ok {
-			_ = d.painter.invertChip(r)
+			_ = d.painter.setChip("erase", r, d.erasing)
 		}
 		// The draw chip doubles as the "note mode on" indicator: while erase
 		// is the active mode it must step back (only ONE active chip at a
 		// time — two inverted chips read as "stuck").
 		if r, ok := d.geometry.Chips["draw"]; ok {
-			_ = d.painter.invertChip(r)
+			_ = d.painter.setChip("draw", r, !d.erasing)
 		}
 		log.Printf("notes: erase mode %v", d.erasing)
 	case actUndo:
