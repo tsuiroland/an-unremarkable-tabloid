@@ -342,21 +342,87 @@ func main() {
 	events := make(chan evdevEvent, 32)
 	go readEvents(tf, events, "touch")
 
-	for ev := range events {
-		if g.step(ev) {
-			if busyPending(*dir) {
-				log.Printf("mode: push in progress (busy marker); toggle deferred")
-				continue
+	doToggle := func(source string) {
+		if busyPending(*dir) {
+			log.Printf("mode: push in progress (busy marker); toggle deferred")
+			return
+		}
+		action := decide(active(r, "xochitl"))
+		log.Printf("mode: %s accepted -> %s", source, action)
+		if err := apply(r, action, *dir); err != nil {
+			log.Printf("mode: %s switch failed: %v", action, err)
+		} else {
+			log.Printf("mode: switched to %s", action)
+		}
+	}
+
+	keys := eventDevice("/proc/bus/input/devices", "gpio-keys")
+	keyEvents := make(chan evdevEvent, 16)
+	if keys != "" {
+		if kf, err := os.Open(keys); err == nil {
+			defer kf.Close()
+			go readEvents(kf, keyEvents, "keys")
+		}
+	}
+	k := &keyHoldToggler{held: *hold, now: time.Now}
+	keysTicker := time.NewTicker(200 * time.Millisecond)
+	defer keysTicker.Stop()
+
+	for {
+		select {
+		case ev, ok := <-events:
+			if !ok {
+				return
 			}
-			action := decide(active(r, "xochitl"))
-			log.Printf("mode: gesture accepted -> %s", action)
-			if err := apply(r, action, *dir); err != nil {
-				log.Printf("mode: %s switch failed: %v", action, err)
-			} else {
-				log.Printf("mode: switched to %s", action)
+			if g.step(ev) {
+				doToggle("touch gesture")
+			}
+		case kev := <-keyEvents:
+			if k.step(kev) == "fire" {
+				doToggle("button hold")
+			}
+		case <-keysTicker.C:
+			if k.due() == "fire" {
+				doToggle("button hold")
 			}
 		}
 	}
+}
+
+// keyHoldToggler fires a toggle once after a physical button (gpio-keys,
+// anything except KEY_POWER, which the kernel owns) has been held held
+// seconds. It exists because in stock-notes mode xochitl reads the touch
+// panel too: two readers split the event stream and the touch gesture
+// starves, so the physical buttons are the reliable way back.
+type keyHoldToggler struct {
+	held   float64
+	now    func() time.Time
+	downAt time.Time
+	down   bool
+	code   uint16
+}
+
+func (k *keyHoldToggler) step(ev evdevEvent) string {
+	if ev.Type != evKey || ev.Code == 116 { // KEY_POWER stays with the kernel
+		return ""
+	}
+	if ev.Value == 1 && !k.down {
+		k.down, k.code, k.downAt = true, ev.Code, k.now()
+		return ""
+	}
+	if ev.Value == 0 && k.down && ev.Code == k.code {
+		k.down = false
+		return ""
+	}
+	return ""
+}
+
+func (k *keyHoldToggler) due() string {
+	if k.down && k.now().Sub(k.downAt).Seconds() >= k.held {
+		k.down = false // one switch per press; another press toggles again
+		return "fire"
+	}
+	return ""
 }
 
 // readEvents pumps decoded events from one input device into ch, logging and
