@@ -307,6 +307,7 @@ func main() {
 	hold := flag.Float64("hold", 1.5, "seconds a still finger must be held")
 	moveMax := flag.Float64("move", 250, "movement budget in raw counts")
 	toggle := flag.String("toggle", "", "perform one switch (notes|dashboard) and exit")
+	keyHold := flag.Float64("key-hold", 5.0, "seconds the middle button must be held to toggle")
 	flag.Parse()
 
 	r := shellRunner{}
@@ -364,7 +365,7 @@ func main() {
 			go readEvents(kf, keyEvents, "keys")
 		}
 	}
-	k := &keyHoldToggler{held: *hold, now: time.Now}
+	k := &keyHoldToggler{held: *keyHold, now: time.Now}
 	keysTicker := time.NewTicker(200 * time.Millisecond)
 	defer keysTicker.Stop()
 
@@ -389,11 +390,12 @@ func main() {
 	}
 }
 
-// keyHoldToggler fires a toggle once after a physical button (gpio-keys,
-// anything except KEY_POWER, which the kernel owns) has been held held
-// seconds. It exists because in stock-notes mode xochitl reads the touch
+// keyHoldToggler fires a toggle once after the middle button (the home key
+// on gpio-keys, code 102) has been held keyHold seconds — the user's chosen
+// switch. It exists because in stock-notes mode xochitl reads the touch
 // panel too: two readers split the event stream and the touch gesture
-// starves, so the physical buttons are the reliable way back.
+// starves, so the physical button is the reliable way back. KEY_POWER stays
+// with the kernel; the side buttons are left alone.
 type keyHoldToggler struct {
 	held   float64
 	now    func() time.Time
@@ -402,8 +404,11 @@ type keyHoldToggler struct {
 	code   uint16
 }
 
+// keyMiddleButton is KEY_HOME, the round button at the bottom bezel centre.
+const keyMiddleButton = 102
+
 func (k *keyHoldToggler) step(ev evdevEvent) string {
-	if ev.Type != evKey || ev.Code == 116 { // KEY_POWER stays with the kernel
+	if ev.Type != evKey || ev.Code != keyMiddleButton {
 		return ""
 	}
 	if ev.Value == 1 && !k.down {
