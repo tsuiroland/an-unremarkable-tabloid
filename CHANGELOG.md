@@ -4,6 +4,16 @@ Versioning: SemVer (`MAJOR.MINOR.PATCH`) as git tags on `main`. `main` is the re
 line; work happens on feature branches and merges into `main` at release.
 PATCH = fixes, MINOR = additive features within a line, MAJOR = a new feature set.
 
+## v3.0 battery refresh (2026-12-16, branch rm1-dashboard)
+
+- tick_on_battery is now minutes: true = every minute (default), false =
+  never (deep sleep), N = every N minutes on battery (user ruling 2026-12-16:
+  15). clock.json gains tick_battery_minutes (the daemon reads it; the legacy
+  tick_on_battery bool is kept for back-compat and maps to 1/0).
+- The daemon, on battery, holds the tablet briefly around every N-minute
+  window (0/15/30/45) — a short awake span per window, not a continuous hold.
+- Config example + geometry tests extended; tests updated for the conversion.
+
 ## v3.0-direction4 (2026-12-16, branch rm1-dashboard)
 
 - Live footer power segment (v3.0-D4, per docs/specs/2026-12-16-rm1-dashboard-v3-direction4-footer.md):

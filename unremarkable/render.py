@@ -301,10 +301,20 @@ def render(ctx: dict[str, Any], out_dir: Path) -> tuple[Path, Path]:
         y0 = round(by + band_top * bh / size)
         cells = (x0, y0, n * cw, round(ch * bh / size))
         cx, cy, pw, ph = to_panel_rect(cells, rotate, w, h)
+        # tick_on_battery: true = every minute, false = off, N = every N
+        # minutes on battery (v3.0 battery-refresh: "battery at the clock for
+        # every 15mins" -> 15). Kept as bool for back-compat but the daemon
+        # reads tick_battery_minutes.
+        tab = cfg["clock"].get("tick_on_battery", True)
+        if isinstance(tab, bool):
+            battery_minutes = 1 if tab else 0
+        else:
+            battery_minutes = int(tab)
         cj: dict[str, Any] = {"x": cx, "y": cy, "w": pw, "h": ph, "size": size,
-                              "cw": cw, "ch": ch, "waveform": cfg["clock"]["waveform"],
-                              "tick_on_battery": bool(cfg["clock"].get("tick_on_battery", False)),
-                              "power_button_sleep": bool(cfg["tablet"].get("power_button_sleep", False))}
+                             "cw": cw, "ch": ch, "waveform": cfg["clock"]["waveform"],
+                             "tick_on_battery": bool(battery_minutes > 0),
+                             "tick_battery_minutes": battery_minutes,
+                             "power_button_sleep": bool(cfg["tablet"].get("power_button_sleep", False))}
         # The sleeping/awake word the daemon draws into the footer slot (#status),
         # right after the power phrase. Same ink-tight band trick as the clock.
         sfont = int(geom.get("status_font_size") or 0)

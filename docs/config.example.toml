@@ -52,7 +52,9 @@ enabled = false
 [clock]
 waveform = "A2"         # measured on this tablet: A2 ~240 ms per tick; DU is the fallback
 clean_minutes = 15      # regional GC16 clean interval (clears ghosting)
-tick_on_battery = true  # keep ticking on battery (~13 %/h, ~7 h); false = deep sleep on battery
+tick_on_battery = 15     # battery refresh cadence: the clock draws on battery
+                         # at every 15-minute boundary (0 = never, true = every
+                         # minute, false = deep sleep).
 
 [quotes]
 enabled = true

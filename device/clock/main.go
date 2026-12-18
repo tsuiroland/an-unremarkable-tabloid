@@ -42,12 +42,17 @@ type clockCfg struct {
 	CW            int    `json:"cw"`
 	CH            int    `json:"ch"`
 	Waveform      string `json:"waveform"`
-	TickOnBattery bool   `json:"tick_on_battery"` // user's ruling 2026-12-09: tick on battery too (~13 %/h)
+	TickOnBattery bool   `json:"tick_on_battery"` // legacy bool: true = tick every minute
 
 	// PowerButtonSleep restores the power button in dashboard mode: a short
 	// press suspends the tablet (xochitl, the stock handler, is stopped while
 	// the page is up). User ruling 2026-12-09 after the A5 test.
 	PowerButtonSleep bool `json:"power_button_sleep"`
+
+	// BatteryTickMinutes: on battery the daemon draws the clock at every
+	// N-minute boundary (0 = never). The legacy "tick_on_battery" bool is
+	// the same policy in disguise (true = 1, false = 0).
+	BatteryTickMinutes int `json:"tick_battery_minutes"`
 
 	// Status: the footer slot where the daemon draws the awake/sleeping word,
 	// measured from the #status span right after the power phrase (2026-12-09).
@@ -119,6 +124,25 @@ func readPowerFrom(dir string) (level int, charging bool, ok bool) {
 		return lvl, status == "Charging" || status == "Full", true
 	}
 	return 0, false, false
+}
+
+// batteryInWindow reports whether local time falls on an N-minute boundary
+// (the battery-refresh window).
+func batteryInWindow(local time.Time, minutes int) bool {
+	return minutes > 0 && local.Minute()%minutes == 0
+}
+
+// batteryTickMinutes is the effective policy in minutes (0 = never on battery).
+// Explicit tick_battery_minutes wins; the legacy tick_on_battery bool maps
+// to 1 (on) / 0 (off).
+func (c clockCfg) batteryTickMinutes() int {
+	if c.BatteryTickMinutes > 0 {
+		return c.BatteryTickMinutes
+	}
+	if c.TickOnBattery {
+		return 1
+	}
+	return 0
 }
 
 // rect is the clock box in panel coordinates.
@@ -681,7 +705,15 @@ func (d *daemon) tick(now time.Time) time.Duration {
 	if err != nil {
 		log.Printf("power state unreadable, treating as idle: %v", err)
 	}
-	idle, hold := tickPolicy(state, d.cfg.TickOnBattery)
+	// v3.0 battery refresh: on battery the daemon draws the clock on every
+	// N-minute boundary (0 = never), briefly re-touching hold for the window.
+	local := localNow(d.offset, now)
+	batteryMinutes := d.cfg.batteryTickMinutes()
+	inWindow := state == "Discharging" && batteryInWindow(local, batteryMinutes)
+	idle, hold := tickPolicy(state, batteryMinutes > 0)
+	if state == "Discharging" && !inWindow {
+		idle, hold = true, false // no window right now: no hold, no draw
+	}
 	if hold {
 		if touchDue(d.touched, now) {
 			if err := os.WriteFile(d.path("hold"), nil, 0o644); err != nil {
@@ -696,7 +728,6 @@ func (d *daemon) tick(now time.Time) time.Duration {
 		}
 		return time.Minute
 	}
-	local := localNow(d.offset, now)
 	minute := local.Truncate(time.Minute)
 	if !minute.Equal(d.drawn) {
 		if took, err := d.draw(minute); err != nil {
